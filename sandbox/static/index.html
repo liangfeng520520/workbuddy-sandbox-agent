@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WORKBUDDY · 沙箱并发调度看板</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #0a0e0d;
+    --bg-panel: #11161500;
+    --panel: #0f1513;
+    --panel-2: #131a18;
+    --line: #1f2a27;
+    --line-bright: #2c3b37;
+    --ink: #d8e6e1;
+    --ink-dim: #6f827c;
+    --ink-faint: #43534e;
+    --phosphor: #38e8a0;
+    --phosphor-dim: #1c7a55;
+    --amber: #f0a437;
+    --amber-dim: #7a5418;
+    --alert: #ff5d5d;
+    --alert-dim: #7a2727;
+    --cyan: #3fd0e0;
+    --mono: 'IBM Plex Mono', ui-monospace, monospace;
+    --sans: 'IBM Plex Sans', system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    min-height: 100vh;
+    overflow-x: hidden;
+    position: relative;
+  }
+
+  /* grid + grain atmosphere */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(56,232,160,0.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(56,232,160,0.025) 1px, transparent 1px);
+    background-size: 44px 44px;
+    pointer-events: none; z-index: 0;
+    mask-image: radial-gradient(ellipse 120% 80% at 50% 0%, #000 40%, transparent 100%);
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,0) 0px, rgba(0,0,0,0) 2px, rgba(0,0,0,0.12) 3px, rgba(0,0,0,0) 4px);
+    pointer-events: none; z-index: 9999; opacity: 0.4; mix-blend-mode: overlay;
+  }
+
+  .wrap { position: relative; z-index: 1; max-width: 1340px; margin: 0 auto; padding: 0 28px 80px; }
+
+  /* ---------- HEADER ---------- */
+  header.topbar {
+    position: sticky; top: 0; z-index: 50;
+    background: linear-gradient(180deg, rgba(10,14,13,0.97) 60%, rgba(10,14,13,0.0));
+    backdrop-filter: blur(6px);
+    padding: 20px 0 18px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .topbar-inner { max-width: 1340px; margin: 0 auto; padding: 0 28px; display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 16px; }
+  .logo-mark {
+    width: 46px; height: 46px; flex: none;
+    border: 1.5px solid var(--phosphor); border-radius: 3px;
+    display: grid; place-items: center; position: relative;
+    box-shadow: 0 0 18px rgba(56,232,160,0.25), inset 0 0 12px rgba(56,232,160,0.08);
+  }
+  .logo-mark span { font-family: var(--mono); font-weight: 700; font-size: 20px; color: var(--phosphor); }
+  .logo-mark::after { content:''; position:absolute; inset:4px; border:1px solid var(--phosphor-dim); border-radius:2px; opacity:.5; }
+  .brand-text h1 { font-family: var(--mono); font-size: 18px; font-weight: 600; letter-spacing: 1px; color: var(--ink); }
+  .brand-text h1 b { color: var(--phosphor); font-weight: 700; }
+  .brand-text p { font-family: var(--mono); font-size: 11px; color: var(--ink-dim); letter-spacing: 2.5px; margin-top: 2px; text-transform: uppercase; }
+
+  .status-cluster { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .infra-pill {
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: .5px;
+    padding: 6px 10px; border: 1px solid var(--line-bright); border-radius: 2px;
+    color: var(--ink-dim); display: flex; align-items: center; gap: 6px; background: var(--panel);
+  }
+  .infra-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-faint); }
+  .infra-pill.ok .dot { background: var(--phosphor); box-shadow: 0 0 8px var(--phosphor); animation: pulse 2.4s infinite; }
+  .infra-pill.ok { color: var(--ink); border-color: var(--phosphor-dim); }
+  .clock { font-family: var(--mono); font-size: 12px; color: var(--phosphor); letter-spacing: 1px; }
+
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+
+  /* ---------- OVERVIEW STRIP ---------- */
+  .briefing {
+    font-family: var(--mono); font-size: 12px; color: var(--ink-dim);
+    border-left: 2px solid var(--phosphor-dim); padding: 8px 14px; margin: 18px 0 26px;
+    background: linear-gradient(90deg, rgba(56,232,160,0.04), transparent);
+  }
+  .briefing b { color: var(--phosphor); }
+
+  /* staff on duty */
+  .staff-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 40px; }
+  @media (max-width: 980px) { .staff-grid { grid-template-columns: 1fr; } }
+  .staff-card { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 16px 18px; display: flex; align-items: center; gap: 14px; transition: border-color .3s; }
+  .staff-card:hover { border-color: var(--line-bright); }
+  .staff-card .ava { width: 42px; height: 42px; flex: none; border-radius: 50%; border: 1.5px solid var(--cyan); display: grid; place-items: center; font-family: var(--mono); font-weight: 700; color: var(--cyan); background: rgba(63,208,224,.05); }
+  .staff-card .si { flex: 1; }
+  .staff-card .sn { font-weight: 600; font-size: 13.5px; }
+  .staff-card .sl { font-family: var(--mono); font-size: 10px; color: var(--ink-dim); letter-spacing: .5px; margin-top: 2px; }
+  .staff-card .sm { text-align: right; font-family: var(--mono); }
+  .staff-card .sm .act { font-size: 18px; font-weight: 700; color: var(--phosphor); }
+  .staff-card .sm .act.idle { color: var(--ink-faint); }
+  .staff-card .sm .tk { font-size: 10px; color: var(--amber); margin-top: 3px; }
+  .staff-card .sm .lbl { font-size: 9px; color: var(--ink-faint); letter-spacing: 1px; }
+
+  /* daily report */
+  .daily-wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .daily-card { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 20px; }
+  .daily-card h4 { font-family: var(--mono); font-size: 11px; letter-spacing: 2px; color: var(--ink-dim); text-transform: uppercase; margin-bottom: 16px; }
+  .daily-totals { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+  .dtot { flex: 1; min-width: 110px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 16px 18px; }
+  .dtot .v { font-family: var(--mono); font-size: 32px; font-weight: 700; color: var(--phosphor); line-height: 1; text-shadow: 0 0 18px rgba(56,232,160,.3); }
+  .dtot.tok .v { color: var(--amber); text-shadow: 0 0 18px rgba(240,164,55,.3); }
+  .dtot.warn .v { color: var(--alert); text-shadow: 0 0 18px rgba(255,93,93,.3); }
+  .dtot .k { font-family: var(--mono); font-size: 10px; color: var(--ink-dim); letter-spacing: 1px; margin-top: 8px; text-transform: uppercase; }
+  .drow { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 11.5px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+  .drow:last-child { border: none; }
+  .drow .dn { flex: 1; color: var(--ink-dim); }
+  .drow .dbar { flex: 2; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .drow .dbar i { display: block; height: 100%; background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+  .drow .dv { width: 64px; text-align: right; color: var(--ink); }
+  .drow .dc { width: 48px; text-align: right; color: var(--ink-faint); }
+
+  .section-label { font-family: var(--mono); font-size: 11px; letter-spacing: 3px; color: var(--ink-dim); text-transform: uppercase; margin: 0 0 14px; display: flex; align-items: center; gap: 12px; }
+  .section-label::after { content:''; flex:1; height:1px; background: linear-gradient(90deg, var(--line-bright), transparent); }
+
+  .lines-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 40px; }
+  .line-card {
+    position: relative; background: var(--panel); border: 1px solid var(--line);
+    padding: 20px 22px; border-radius: 4px; overflow: hidden;
+    transition: border-color .3s, transform .3s;
+  }
+  .line-card:hover { border-color: var(--line-bright); transform: translateY(-2px); }
+  .line-card::before { content:''; position:absolute; top:0; left:0; width:3px; height:100%; background: var(--accent, var(--phosphor)); opacity:.7; }
+  .line-card.l1 { --accent: var(--phosphor); }
+  .line-card.l2 { --accent: var(--cyan); }
+  .line-card.l3 { --accent: var(--amber); }
+  .line-card .idx { font-family: var(--mono); font-size: 10px; color: var(--ink-faint); letter-spacing: 2px; }
+  .line-card .lname { font-size: 14px; font-weight: 600; margin: 6px 0 16px; color: var(--ink); }
+  .line-card .metric { display: flex; align-items: baseline; gap: 8px; }
+  .line-card .metric .num { font-family: var(--mono); font-size: 38px; font-weight: 700; color: var(--accent, var(--phosphor)); line-height: 1; text-shadow: 0 0 20px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .line-card .metric .unit { font-family: var(--mono); font-size: 11px; color: var(--ink-dim); letter-spacing: 1px; }
+  .line-card .bar { margin-top: 14px; height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; }
+  .line-card .bar i { display:block; height:100%; background: var(--accent); width: 0; transition: width 1s ease; box-shadow: 0 0 8px var(--accent); }
+
+  /* ---------- LAYOUT ---------- */
+  .columns { display: grid; grid-template-columns: 320px 1fr; gap: 28px; align-items: start; }
+  @media (max-width: 980px) { .columns { grid-template-columns: 1fr; } .lines-grid { grid-template-columns: 1fr; } }
+
+  /* ---------- DISPATCH PANEL ---------- */
+  .dispatch { position: sticky; top: 120px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 22px; }
+  .dispatch h3 { font-family: var(--mono); font-size: 12px; letter-spacing: 2px; color: var(--phosphor); margin-bottom: 18px; text-transform: uppercase; }
+  .field { margin-bottom: 16px; }
+  .field label { display:block; font-family: var(--mono); font-size: 10px; letter-spacing: 1.5px; color: var(--ink-dim); text-transform: uppercase; margin-bottom: 6px; }
+  .field select, .field textarea, .field input {
+    width: 100%; background: var(--bg); border: 1px solid var(--line-bright); color: var(--ink);
+    font-family: var(--mono); font-size: 12.5px; padding: 10px 12px; border-radius: 3px; resize: vertical;
+    transition: border-color .2s, box-shadow .2s;
+  }
+  .field select:focus, .field textarea:focus, .field input:focus { outline:none; border-color: var(--phosphor); box-shadow: 0 0 0 1px var(--phosphor-dim), 0 0 14px rgba(56,232,160,0.12); }
+  .field textarea { min-height: 84px; line-height: 1.7; }
+  .checks { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
+  .check { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; color: var(--ink-dim); cursor: pointer; }
+  .check input { width: auto; accent-color: var(--phosphor); }
+
+  .btn {
+    font-family: var(--mono); font-size: 12px; letter-spacing: 1px; font-weight: 600;
+    border: 1px solid var(--phosphor); color: var(--phosphor); background: rgba(56,232,160,0.06);
+    padding: 12px 16px; border-radius: 3px; cursor: pointer; width: 100%;
+    transition: all .2s; text-transform: uppercase; position: relative; overflow: hidden;
+  }
+  .btn:hover { background: var(--phosphor); color: var(--bg); box-shadow: 0 0 22px rgba(56,232,160,0.4); }
+  .btn:active { transform: translateY(1px); }
+  .btn.ghost { border-color: var(--line-bright); color: var(--ink-dim); background: transparent; }
+  .btn.ghost:hover { border-color: var(--ink-dim); color: var(--ink); background: var(--panel-2); box-shadow:none; }
+
+  /* ---------- BATCH FEED ---------- */
+  .feed-head { display:flex; align-items:center; justify-content: space-between; margin-bottom: 16px; }
+  .feed-head .refresh { font-family: var(--mono); font-size: 10px; color: var(--ink-faint); letter-spacing: 1px; cursor: pointer; border:1px solid var(--line); padding: 5px 10px; border-radius: 2px; background: var(--panel); transition: all .2s; }
+  .feed-head .refresh:hover { color: var(--phosphor); border-color: var(--phosphor-dim); }
+
+  .batch {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 5px;
+    margin-bottom: 18px; overflow: hidden; opacity: 0; transform: translateY(14px);
+    animation: rise .5s forwards;
+  }
+  @keyframes rise { to { opacity:1; transform:none; } }
+  .batch-top { display:flex; align-items:center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--line); background: var(--panel-2); flex-wrap: wrap; gap: 10px; }
+  .batch-id { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--ink); }
+  .batch-id .tag { color: var(--ink-faint); font-size: 11px; }
+  .batch-label { font-family: var(--mono); font-size: 11px; color: var(--cyan); letter-spacing: 1px; padding: 3px 9px; border:1px solid color-mix(in srgb, var(--cyan) 30%, transparent); border-radius: 2px; }
+  .batch-total { font-family: var(--mono); font-size: 11px; color: var(--ink-dim); }
+  .batch-total b { color: var(--ink); font-size: 14px; }
+
+  .zones { padding: 6px 20px 18px; }
+  .zone { padding: 14px 0; border-bottom: 1px dashed var(--line); }
+  .zone:last-child { border-bottom: none; }
+  .zone-head { display:flex; align-items:center; gap:10px; font-family: var(--mono); font-size: 11px; letter-spacing: 1px; margin-bottom: 10px; }
+  .zone-head .badge { display:inline-flex; align-items:center; gap:6px; padding: 3px 9px; border-radius: 2px; font-weight: 600; }
+  .zone.safe .badge { color: var(--phosphor); border:1px solid var(--phosphor-dim); background: rgba(56,232,160,0.06); }
+  .zone.sensitive .badge { color: var(--amber); border:1px solid var(--amber-dim); background: rgba(240,164,55,0.06); }
+  .zone.failed .badge { color: var(--alert); border:1px solid var(--alert-dim); background: rgba(255,93,93,0.06); }
+  .zone.settled .badge { color: var(--ink-dim); border:1px solid var(--line-bright); }
+  .zone-head .count { font-size: 20px; font-weight:700; }
+  .zone-note { color: var(--ink-faint); font-size: 11px; }
+
+  .chips { display:flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-family: var(--mono); font-size: 11px; padding: 4px 9px; border-radius: 2px; background: var(--bg); border:1px solid var(--line); color: var(--ink-dim); }
+  .chip b { color: var(--ink); }
+
+  .alert-row { display:flex; align-items:flex-start; gap: 12px; padding: 10px 12px; background: rgba(240,164,55,0.04); border:1px solid var(--amber-dim); border-radius: 3px; margin-bottom: 8px; }
+  .alert-row.fail { background: rgba(255,93,93,0.04); border-color: var(--alert-dim); }
+  .alert-row .rid { font-family: var(--mono); font-size: 11px; color: var(--amber); flex:none; font-weight:600; }
+  .alert-row.fail .rid { color: var(--alert); }
+  .alert-row .amsg { font-size: 12px; color: var(--ink); line-height: 1.5; }
+  .alert-row .amsg .sub { color: var(--ink-dim); font-family: var(--mono); font-size: 10.5px; }
+  .alert-row .ahint { margin-left:auto; }
+  .mini-approve { font-family: var(--mono); font-size: 10px; color: var(--phosphor); border:1px solid var(--phosphor-dim); background:transparent; padding:4px 8px; border-radius:2px; cursor:pointer; white-space:nowrap; transition: all .2s; }
+  .mini-approve:hover { background: var(--phosphor); color: var(--bg); }
+
+  .batch-actions { display:flex; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--line); background: var(--panel-2); flex-wrap: wrap; }
+  .batch-actions .btn { width: auto; flex: 1; min-width: 180px; }
+  .btn.danger { border-color: var(--alert); color: var(--alert); background: rgba(255,93,93,0.05); }
+  .btn.danger:hover { background: var(--alert); color: var(--bg); box-shadow: 0 0 22px rgba(255,93,93,0.4); }
+
+  .empty { text-align:center; padding: 60px 20px; color: var(--ink-faint); font-family: var(--mono); font-size: 12px; letter-spacing: 1px; border:1px dashed var(--line); border-radius: 5px; }
+  .empty span { display:block; font-size: 30px; margin-bottom: 12px; opacity:.5; }
+
+  .toast-wrap { position: fixed; bottom: 24px; right: 24px; z-index: 200; display:flex; flex-direction: column; gap: 10px; }
+  .toast { font-family: var(--mono); font-size: 12px; padding: 12px 18px; border-radius: 3px; background: var(--panel); border:1px solid var(--phosphor-dim); color: var(--phosphor); box-shadow: 0 8px 30px rgba(0,0,0,.5); animation: rise .3s; max-width: 340px; }
+  .toast.err { border-color: var(--alert-dim); color: var(--alert); }
+
+  .settled-flag { font-family: var(--mono); font-size: 10px; color: var(--phosphor); letter-spacing:1px; }
+  .settled-flag.rej { color: var(--alert); }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="logo-mark"><span>W</span></div>
+        <div class="brand-text">
+          <h1>WORKBUDDY <b>沙箱调度引擎</b></h1>
+          <p>Workflow Conductor 2.0 · 并发调度看板</p>
+        </div>
+      </div>
+      <div class="status-cluster" id="infra-cluster">
+        <div class="clock" id="clock">--:--:--</div>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="briefing" id="briefing">
+      💡 沙箱运行简报：正在握手底层基础设施 …
+    </div>
+
+    <div class="section-label">运行中流水线 · 并发概览</div>
+    <div class="lines-grid" id="lines"></div>
+
+    <div class="section-label">员工在岗视图 · 各业务线现场</div>
+    <div class="staff-grid" id="staff"></div>
+
+    <div class="columns">
+      <!-- 左：下达批量指令 -->
+      <aside class="dispatch">
+        <h3>▶ 下达批量任务</h3>
+        <div class="field">
+          <label>业务流水线</label>
+          <select id="pipeline">
+            <option value="Pipeline_Social_Marketing">📈 全网自媒体矩阵营销线</option>
+            <option value="Pipeline_Live_Clipping">🎬 直播矩阵切片分发线</option>
+            <option value="Pipeline_Voice_Audit">📞 AI智能外呼与考核线</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>批量对象（每行一个 / 逗号分隔）</label>
+          <textarea id="subjects" placeholder="iPad&#10;MacBook&#10;iPhone">iPad
+MacBook
+AirPods
+iPhone
+iMac
+Watch</textarea>
+        </div>
+        <div class="field">
+          <label>营销文案 copy（可选，触发合规校验）</label>
+          <input id="copy" placeholder="例：全场好物上新" value="全场好物上新" />
+        </div>
+        <button class="btn" id="submit-btn">⚡ 沙箱内并发拉起</button>
+        <p style="font-family:var(--mono);font-size:10px;color:var(--ink-faint);margin-top:12px;line-height:1.6;">
+          每个对象在沙箱内创建独立线程，互不阻塞。命中资金/群发/合规节点自动挂起待决。
+        </p>
+      </aside>
+
+      <!-- 右：待决批次流 -->
+      <main>
+        <div class="feed-head">
+          <div class="section-label" style="margin:0;">待处理批次 · 决策中央</div>
+          <div class="refresh" id="refresh-btn">↻ 刷新看板</div>
+        </div>
+        <div id="feed"></div>
+      </main>
+    </div>
+
+    <div class="feed-head" style="margin-top:40px">
+      <div class="section-label" style="margin:0;">日终结算 · 工作量与 Token 报表</div>
+      <div class="refresh" id="settle-btn">▦ 结算今日</div>
+    </div>
+    <div id="daily"><div class="empty"><span>▦</span>点击「结算今日」生成全员工作量与 token 消耗报表</div></div>
+  </div>
+
+  <div class="toast-wrap" id="toasts"></div>
+
+<script>
+const API = location.origin;
+const LINE_CLASS = { Pipeline_Social_Marketing:'l1', Pipeline_Live_Clipping:'l2', Pipeline_Voice_Audit:'l3' };
+
+function toast(msg, err=false){
+  const t=document.createElement('div'); t.className='toast'+(err?' err':''); t.textContent=msg;
+  document.getElementById('toasts').appendChild(t);
+  setTimeout(()=>{ t.style.opacity='0'; t.style.transition='opacity .4s'; setTimeout(()=>t.remove(),400); }, 3200);
+}
+
+function tickClock(){
+  const d=new Date();
+  const p=n=>String(n).padStart(2,'0');
+  document.getElementById('clock').textContent=`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+setInterval(tickClock,1000); tickClock();
+
+async function loadBriefing(){
+  try{
+    const r=await fetch(`${API}/briefing`); const h=await r.json();
+    const cluster=document.getElementById('infra-cluster');
+    cluster.querySelectorAll('.infra-pill').forEach(e=>e.remove());
+    const clock=document.getElementById('clock');
+    Object.entries(h).forEach(([name,ok])=>{
+      const pill=document.createElement('div'); pill.className='infra-pill'+(ok?' ok':'');
+      pill.innerHTML=`<span class="dot"></span>${name}`;
+      cluster.insertBefore(pill, clock);
+    });
+    const allok=Object.values(h).every(Boolean);
+    document.getElementById('briefing').innerHTML =
+      allok ? `💡 沙箱运行简报：公共底层 <b>项目7 (MCP)</b> 状态正常，<b>项目4 (数据中台)</b> 链路畅通，传送带就绪。`
+            : `⚠️ 沙箱运行简报：部分基础设施链路异常，请检查 MCP 总线。`;
+  }catch(e){ document.getElementById('briefing').innerHTML='⚠️ 无法连接调度引擎，请确认后端已启动。'; }
+}
+
+async function loadBoard(){
+  try{
+    const r=await fetch(`${API}/board`); const data=await r.json();
+    renderLines(data.overview.lines);
+    renderFeed(data.pending_batches);
+  }catch(e){ console.error(e); }
+  try{
+    const s=await fetch(`${API}/board/staff`).then(r=>r.json());
+    renderStaff(s);
+  }catch(e){ console.error(e); }
+}
+
+function renderStaff(staff){
+  const wrap=document.getElementById('staff'); if(!wrap) return;
+  wrap.innerHTML=staff.map((s,i)=>{
+    const idle=s.active_tasks===0;
+    return `<div class="staff-card" style="animation:rise .5s ${i*0.07}s both">
+      <div class="ava">${s.employee.slice(0,1)}</div>
+      <div class="si"><div class="sn">${s.employee}</div><div class="sl">${s.label}</div></div>
+      <div class="sm">
+        <div class="act ${idle?'idle':''}">${s.active_tasks}</div>
+        <div class="lbl">在办任务</div>
+        <div class="tk">${s.tokens_today.toLocaleString()} tok</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderLines(lines){
+  const wrap=document.getElementById('lines'); wrap.innerHTML='';
+  const max=Math.max(1,...lines.map(l=>l.running));
+  lines.forEach((l,i)=>{
+    const cls=LINE_CLASS[l.pipeline]||'l1';
+    const c=document.createElement('div'); c.className=`line-card ${cls}`;
+    c.style.animation=`rise .5s ${i*0.08}s both`;
+    c.innerHTML=`
+      <div class="idx">LINE_0${i+1}</div>
+      <div class="lname">${l.label}</div>
+      <div class="metric"><span class="num">${l.running}</span><span class="unit">并行线程</span></div>
+      <div class="bar"><i style="width:${Math.round(l.running/max*100)}%"></i></div>`;
+    wrap.appendChild(c);
+  });
+}
+
+function renderFeed(batches){
+  const feed=document.getElementById('feed');
+  if(!batches || !batches.length){
+    feed.innerHTML=`<div class="empty"><span>◎</span>当前无待决批次<br/>从左侧下达批量任务，沙箱将自动聚合至此</div>`;
+    return;
+  }
+  feed.innerHTML='';
+  batches.forEach((b,i)=>{
+    const el=document.createElement('div'); el.className='batch'; el.style.animationDelay=`${i*0.06}s`;
+    const sz=b.safe_zone, xz=b.sensitive_zone, fz=b.failed_zone, dz=b.settled_zone;
+
+    let zonesHTML='';
+    // safe
+    if(sz.count){
+      zonesHTML+=`<div class="zone safe">
+        <div class="zone-head"><span class="badge">🟢 安全通过区 <span class="count">${sz.count}</span></span><span class="zone-note">合规检查通过 · 素材入库完毕 · 建议一键放行</span></div>
+        <div class="chips">${sz.tasks.map(t=>`<span class="chip"><b>${t.subject}</b> · ${t.note||'就绪'}</span>`).join('')}</div>
+      </div>`;
+    }
+    // sensitive
+    if(xz.count){
+      zonesHTML+=`<div class="zone sensitive">
+        <div class="zone-head"><span class="badge">⚠️ 敏感报警区 <span class="count">${xz.count}</span></span><span class="zone-note">命中资金/群发/合规节点 · 已挂起待决</span></div>
+        ${xz.tasks.map(t=>`<div class="alert-row">
+          <span class="rid">#${t.task_id}</span>
+          <span class="amsg">${t.subject} <span class="sub">[${t.reason||'敏感'}]</span><br/>${t.alert||''}</span>
+          <span class="ahint"><button class="mini-approve" data-batch="${b.batch_id}" data-task="${t.task_id}">微调放行 →</button></span>
+        </div>`).join('')}
+      </div>`;
+    }
+    // failed
+    if(fz.count){
+      zonesHTML+=`<div class="zone failed">
+        <div class="zone-head"><span class="badge">🔴 异常挂起区 <span class="count">${fz.count}</span></span><span class="zone-note">线程报错隔离 · 不阻塞其他线程</span></div>
+        ${fz.tasks.map(t=>`<div class="alert-row fail">
+          <span class="rid">#${t.task_id}</span>
+          <span class="amsg">${t.subject}<br/><span class="sub">${t.error||'未知错误'}</span></span>
+        </div>`).join('')}
+      </div>`;
+    }
+    // settled
+    if(dz.count){
+      zonesHTML+=`<div class="zone settled">
+        <div class="zone-head"><span class="badge">◍ 已决区 <span class="count">${dz.count}</span></span></div>
+        <div class="chips">${dz.tasks.map(t=>`<span class="chip"><b>${t.subject}</b> <span class="settled-flag ${t.status==='REJECTED'?'rej':''}">${t.status}</span></span>`).join('')}</div>
+      </div>`;
+    }
+
+    el.innerHTML=`
+      <div class="batch-top">
+        <div class="batch-id">📌 <span class="tag">BATCH</span> ${b.batch_id}</div>
+        <span class="batch-label">${b.label}</span>
+        <div class="batch-total">共 <b>${b.total}</b> 个并行任务</div>
+      </div>
+      <div class="zones">${zonesHTML}</div>
+      <div class="batch-actions">
+        <button class="btn" data-act="approve" data-batch="${b.batch_id}">🔘 一键批准 ${sz.count} 个安全任务</button>
+        <button class="btn danger" data-act="reject" data-batch="${b.batch_id}">🔘 驳回并熔断 ${xz.count} 个报警任务</button>
+      </div>`;
+    feed.appendChild(el);
+  });
+
+  // wire decision buttons
+  feed.querySelectorAll('[data-act]').forEach(btn=>{
+    btn.addEventListener('click',()=>decide(btn.dataset.batch, btn.dataset.act));
+  });
+  feed.querySelectorAll('.mini-approve').forEach(btn=>{
+    btn.addEventListener('click',()=>decideTask(btn.dataset.batch, btn.dataset.task));
+  });
+}
+
+async function decide(batchId, act){
+  const body={ batch_id:batchId,
+    approve_safe: act==='approve',
+    reject_sensitive: act==='reject' };
+  try{
+    const r=await fetch(`${API}/decisions`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const res=await r.json();
+    if(act==='approve') toast(`✓ 已批准 ${res.approved.length} 个安全任务，分发/进化已触发`);
+    else toast(`⊘ 已驳回熔断 ${res.rejected.length} 个报警任务`, true);
+    loadBoard();
+  }catch(e){ toast('决策提交失败：'+e.message, true); }
+}
+
+async function decideTask(batchId, taskId){
+  const body={ batch_id:batchId, approve_safe:false, reject_sensitive:false, approve_task_ids:[taskId] };
+  try{
+    const r=await fetch(`${API}/decisions`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const res=await r.json();
+    toast(`✓ 任务 #${taskId} 微调后已单独放行`);
+    loadBoard();
+  }catch(e){ toast('放行失败：'+e.message, true); }
+}
+
+async function submitBatch(){
+  const pipeline=document.getElementById('pipeline').value;
+  const raw=document.getElementById('subjects').value;
+  const subjects=raw.split(/[\n,，]/).map(s=>s.trim()).filter(Boolean);
+  if(!subjects.length){ toast('请至少输入一个对象', true); return; }
+  const copy=document.getElementById('copy').value.trim();
+  const payload={}; if(copy) payload.copy=copy;
+  const btn=document.getElementById('submit-btn'); btn.disabled=true; const old=btn.textContent; btn.textContent='⏳ 拉起中…';
+  try{
+    const r=await fetch(`${API}/batches`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pipeline,subjects,payload})});
+    const res=await r.json();
+    toast(`⚡ 批次 ${res.batch_id} 已拉起，${res.subjects} 个线程并发执行`);
+    setTimeout(loadBoard, 600);
+    setTimeout(loadBoard, 1600);
+  }catch(e){ toast('拉起失败：'+e.message, true); }
+  finally{ btn.disabled=false; btn.textContent=old; }
+}
+
+document.getElementById('submit-btn').addEventListener('click', submitBatch);
+document.getElementById('refresh-btn').addEventListener('click', loadBoard);
+document.getElementById('settle-btn').addEventListener('click', loadDaily);
+
+async function loadDaily(){
+  const wrap=document.getElementById('daily');
+  try{
+    const d=await fetch(`${API}/stats/daily`).then(r=>r.json());
+    const t=d.totals;
+    const empMax=Math.max(1,...Object.values(d.by_employee).map(e=>e.tokens));
+    const agMax=Math.max(1,...Object.values(d.by_agent).map(a=>a.tokens));
+    const empRows=Object.values(d.by_employee).sort((a,b)=>b.tokens-a.tokens).map(e=>
+      `<div class="drow"><span class="dn">${e.name}</span><span class="dbar"><i style="width:${Math.round(e.tokens/empMax*100)}%"></i></span><span class="dv">${e.tokens.toLocaleString()}</span><span class="dc">${e.calls}次</span></div>`).join('')||'<div class="empty" style="padding:14px">今日暂无员工活动</div>';
+    const agRows=Object.values(d.by_agent).sort((a,b)=>b.tokens-a.tokens).map(a=>
+      `<div class="drow"><span class="dn">${a.name}</span><span class="dbar"><i style="width:${Math.round(a.tokens/agMax*100)}%"></i></span><span class="dv">${a.tokens.toLocaleString()}</span><span class="dc">${a.calls}次</span></div>`).join('')||'<div class="empty" style="padding:14px">今日暂无 agent 调用</div>';
+    const lineRows=Object.values(d.by_pipeline).map(p=>
+      `<div class="drow"><span class="dn">${p.label}</span><span class="dv">${p.tokens.toLocaleString()}</span><span class="dc">${p.calls}次</span></div>`).join('')||'<div class="empty" style="padding:14px">—</div>';
+    wrap.innerHTML=`
+      <div class="daily-totals">
+        <div class="dtot"><div class="v">${t.completed_tasks}</div><div class="k">完成任务</div></div>
+        <div class="dtot tok"><div class="v">${t.total_tokens.toLocaleString()}</div><div class="k">Token 总消耗</div></div>
+        <div class="dtot"><div class="v">${t.total_calls}</div><div class="k">Agent 调用</div></div>
+        <div class="dtot warn"><div class="v">${t.suspended_tasks}</div><div class="k">挂起待决</div></div>
+        <div class="dtot warn"><div class="v">${t.rejected_tasks}</div><div class="k">驳回熔断</div></div>
+      </div>
+      <div class="daily-wrap">
+        <div class="daily-card"><h4>员工工作量排行</h4>${empRows}</div>
+        <div class="daily-card"><h4>Agent Token 分布</h4>${agRows}</div>
+        <div class="daily-card"><h4>业务线对比</h4>${lineRows}</div>
+      </div>`;
+    toast(`▦ 已生成 ${d.date} 日终报表`);
+  }catch(e){ toast('结算失败：'+e.message, true); }
+}
+
+loadBriefing();
+loadBoard();
+setInterval(loadBoard, 4000);   // 轮询并发概览
+</script>
+</body>
+</html>

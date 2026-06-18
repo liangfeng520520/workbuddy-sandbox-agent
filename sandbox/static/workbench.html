@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WORKBUDDY · 员工工作台</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg:#0a0e0d; --panel:#0f1513; --panel-2:#131a18;
+    --line:#1f2a27; --line-bright:#2c3b37;
+    --ink:#d8e6e1; --ink-dim:#6f827c; --ink-faint:#43534e;
+    --phosphor:#38e8a0; --phosphor-dim:#1c7a55;
+    --amber:#f0a437; --amber-dim:#7a5418;
+    --alert:#ff5d5d; --alert-dim:#7a2727; --cyan:#3fd0e0;
+    --mono:'IBM Plex Mono',ui-monospace,monospace;
+    --sans:'IBM Plex Sans',system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.5;min-height:100vh;overflow-x:hidden;position:relative}
+  body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(rgba(56,232,160,0.022) 1px,transparent 1px),linear-gradient(90deg,rgba(56,232,160,0.022) 1px,transparent 1px);background-size:44px 44px;pointer-events:none;z-index:0;mask-image:radial-gradient(ellipse 120% 80% at 50% 0%,#000 40%,transparent 100%)}
+  body::after{content:'';position:fixed;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,0) 0px,rgba(0,0,0,0) 2px,rgba(0,0,0,0.10) 3px,rgba(0,0,0,0) 4px);pointer-events:none;z-index:9999;opacity:.35;mix-blend-mode:overlay}
+  .z{position:relative;z-index:1}
+
+  /* ---------- LOGIN ---------- */
+  #login{position:fixed;inset:0;z-index:500;background:radial-gradient(ellipse at 50% 30%,#0d1715,#070a09);display:grid;place-items:center}
+  .login-card{width:min(440px,92vw);background:var(--panel);border:1px solid var(--line-bright);border-radius:6px;padding:38px 34px;box-shadow:0 30px 80px rgba(0,0,0,.6);animation:rise .5s}
+  .login-card .mk{width:54px;height:54px;border:1.5px solid var(--phosphor);border-radius:4px;display:grid;place-items:center;margin-bottom:22px;box-shadow:0 0 22px rgba(56,232,160,.25)}
+  .login-card .mk span{font-family:var(--mono);font-weight:700;font-size:24px;color:var(--phosphor)}
+  .login-card h1{font-family:var(--mono);font-size:19px;letter-spacing:1px;margin-bottom:4px}
+  .login-card h1 b{color:var(--phosphor)}
+  .login-card p{font-family:var(--mono);font-size:11px;color:var(--ink-dim);letter-spacing:2px;text-transform:uppercase;margin-bottom:26px}
+  .acct{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--bg);border:1px solid var(--line-bright);color:var(--ink);padding:13px 15px;border-radius:4px;cursor:pointer;margin-bottom:10px;font-family:var(--sans);transition:all .2s}
+  .acct:hover{border-color:var(--phosphor);background:rgba(56,232,160,.05);transform:translateX(3px)}
+  .acct .ic{font-size:20px}
+  .acct .nm{font-weight:600;font-size:13.5px}
+  .acct .rl{font-family:var(--mono);font-size:10px;color:var(--ink-dim);letter-spacing:1px}
+  .acct.boss{border-color:var(--amber-dim)}
+  .acct.boss:hover{border-color:var(--amber);background:rgba(240,164,55,.05)}
+  .acct.boss .nm{color:var(--amber)}
+
+  /* ---------- TOPBAR ---------- */
+  header.top{position:sticky;top:0;z-index:50;background:linear-gradient(180deg,rgba(10,14,13,.97) 60%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);padding:16px 0}
+  .top-in{max-width:1280px;margin:0 auto;padding:0 26px;display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+  .who{display:flex;align-items:center;gap:14px}
+  .who .mk{width:40px;height:40px;border:1.5px solid var(--phosphor);border-radius:3px;display:grid;place-items:center;box-shadow:0 0 14px rgba(56,232,160,.2)}
+  .who .mk span{font-family:var(--mono);font-weight:700;color:var(--phosphor)}
+  .who h2{font-size:15px;font-weight:600}
+  .who .line-tag{font-family:var(--mono);font-size:11px;color:var(--cyan);letter-spacing:1px;margin-top:1px}
+  .top-right{display:flex;align-items:center;gap:14px}
+  .clock{font-family:var(--mono);font-size:12px;color:var(--phosphor);letter-spacing:1px}
+  .switch{font-family:var(--mono);font-size:10px;color:var(--ink-dim);border:1px solid var(--line-bright);padding:7px 12px;border-radius:3px;cursor:pointer;background:var(--panel);transition:all .2s;letter-spacing:1px}
+  .switch:hover{color:var(--phosphor);border-color:var(--phosphor-dim)}
+
+  .wrap{max-width:1280px;margin:0 auto;padding:24px 26px 80px}
+
+  /* ---------- SOP STEPPER ---------- */
+  .sop{background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:20px 24px;margin-bottom:26px}
+  .sop h3{font-family:var(--mono);font-size:11px;letter-spacing:2.5px;color:var(--ink-dim);text-transform:uppercase;margin-bottom:18px;display:flex;align-items:center;gap:10px}
+  .sop h3 .ln{color:var(--cyan)}
+  .stepper{display:flex;align-items:center;gap:0;overflow-x:auto;padding-bottom:4px}
+  .step{display:flex;align-items:center;flex:none}
+  .step .node{display:flex;flex-direction:column;align-items:center;gap:7px;min-width:84px}
+  .step .dot{width:30px;height:30px;border-radius:50%;border:1.5px solid var(--line-bright);display:grid;place-items:center;font-family:var(--mono);font-size:12px;color:var(--ink-faint);background:var(--bg);transition:all .3s}
+  .step .lbl{font-family:var(--mono);font-size:10.5px;color:var(--ink-faint);text-align:center;letter-spacing:.5px}
+  .step.done .dot{border-color:var(--phosphor);color:var(--phosphor);box-shadow:0 0 12px rgba(56,232,160,.3)}
+  .step.done .lbl{color:var(--ink-dim)}
+  .step.gate .dot{border-color:var(--amber);color:var(--amber)}
+  .step.gate .lbl{color:var(--amber)}
+  .step .bar{width:40px;height:1.5px;background:var(--line-bright);margin:0 -2px;margin-bottom:24px}
+  .step.done .bar{background:var(--phosphor-dim)}
+
+  /* ---------- LAYOUT ---------- */
+  .cols{display:grid;grid-template-columns:1fr 340px;gap:26px;align-items:start}
+  @media(max-width:960px){.cols{grid-template-columns:1fr}}
+  .sec-lbl{font-family:var(--mono);font-size:11px;letter-spacing:3px;color:var(--ink-dim);text-transform:uppercase;margin:0 0 14px;display:flex;align-items:center;gap:12px}
+  .sec-lbl::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,var(--line-bright),transparent)}
+
+  /* agent wall */
+  .agent-wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;margin-bottom:34px}
+  .agent-card{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:18px;cursor:pointer;overflow:hidden;transition:all .25s}
+  .agent-card:hover{border-color:var(--phosphor);transform:translateY(-3px);box-shadow:0 10px 30px rgba(0,0,0,.4)}
+  .agent-card::before{content:'';position:absolute;top:0;left:0;width:100%;height:2px;background:var(--accent,var(--phosphor));opacity:.6}
+  .agent-card.core{--accent:var(--phosphor)}
+  .agent-card.shared{--accent:var(--cyan)}
+  .agent-card .ahd{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .agent-card .ic{font-size:26px}
+  .agent-card .pno{font-family:var(--mono);font-size:9.5px;color:var(--ink-faint);border:1px solid var(--line-bright);padding:2px 6px;border-radius:2px;letter-spacing:1px}
+  .agent-card .an{font-size:14px;font-weight:600;margin-bottom:5px}
+  .agent-card .asum{font-size:11.5px;color:var(--ink-dim);line-height:1.5;min-height:34px}
+  .agent-card .atype{font-family:var(--mono);font-size:9.5px;letter-spacing:1px;margin-top:12px;color:var(--accent,var(--phosphor))}
+  .agent-card .acount{float:right;color:var(--ink-faint)}
+
+  /* task list */
+  .tasks{background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:6px 18px 14px}
+  .trow{padding:14px 0;border-bottom:1px dashed var(--line)}
+  .trow:last-child{border-bottom:none}
+  .trow .th{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}
+  .trow .ts{font-weight:600;font-size:13px}
+  .trow .ts .tid{font-family:var(--mono);font-size:10px;color:var(--ink-faint);margin-left:6px}
+  .st{font-family:var(--mono);font-size:10px;letter-spacing:.5px;padding:3px 8px;border-radius:2px;border:1px solid}
+  .st.RUNNING{color:var(--cyan);border-color:color-mix(in srgb,var(--cyan) 35%,transparent)}
+  .st.SUSPENDED{color:var(--amber);border-color:var(--amber-dim)}
+  .st.FAILED{color:var(--alert);border-color:var(--alert-dim)}
+  .st.APPROVED,.st.COMPLETED{color:var(--phosphor);border-color:var(--phosphor-dim)}
+  .st.PENDING{color:var(--ink-dim);border-color:var(--line-bright)}
+  .st.REJECTED{color:var(--alert);border-color:var(--alert-dim)}
+  .trow .meta{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:10.5px;color:var(--ink-dim)}
+  .pbar{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin:8px 0 6px}
+  .pbar i{display:block;height:100%;background:var(--phosphor);box-shadow:0 0 8px var(--phosphor);transition:width .6s}
+  .pbar.gate i{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+
+  /* my today */
+  .today{background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:20px;position:sticky;top:96px}
+  .today h3{font-family:var(--mono);font-size:11px;letter-spacing:2px;color:var(--phosphor);text-transform:uppercase;margin-bottom:18px}
+  .stat-big{display:flex;gap:14px;margin-bottom:20px}
+  .stat-box{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:14px}
+  .stat-box .v{font-family:var(--mono);font-size:30px;font-weight:700;color:var(--phosphor);line-height:1;text-shadow:0 0 18px rgba(56,232,160,.3)}
+  .stat-box.tok .v{color:var(--amber);text-shadow:0 0 18px rgba(240,164,55,.3)}
+  .stat-box .k{font-family:var(--mono);font-size:10px;color:var(--ink-dim);letter-spacing:1px;margin-top:8px;text-transform:uppercase}
+  .agbreak .abk{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:11px;padding:7px 0;border-bottom:1px dashed var(--line)}
+  .agbreak .abk:last-child{border:none}
+  .agbreak .abk .nm{color:var(--ink-dim)}
+  .agbreak .abk .vl{color:var(--ink)}
+  .agbreak .abk .vl b{color:var(--amber)}
+
+  /* ---------- AGENT DRAWER ---------- */
+  #scrim{position:fixed;inset:0;background:rgba(4,7,6,.7);backdrop-filter:blur(3px);z-index:200;opacity:0;pointer-events:none;transition:opacity .3s}
+  #scrim.open{opacity:1;pointer-events:auto}
+  #drawer{position:fixed;top:0;right:0;height:100vh;width:min(560px,94vw);background:var(--panel);border-left:1px solid var(--line-bright);z-index:201;transform:translateX(100%);transition:transform .35s cubic-bezier(.4,0,.2,1);display:flex;flex-direction:column;box-shadow:-20px 0 60px rgba(0,0,0,.5)}
+  #drawer.open{transform:none}
+  .dh{padding:22px 26px;border-bottom:1px solid var(--line);background:var(--panel-2);display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+  .dh .dic{font-size:34px}
+  .dh .dt h2{font-size:17px;font-weight:600}
+  .dh .dt .dsub{font-family:var(--mono);font-size:11px;color:var(--ink-dim);margin-top:3px}
+  .dh .dt .dpno{font-family:var(--mono);font-size:10px;color:var(--cyan);letter-spacing:1px;margin-top:6px}
+  .dh .close{font-family:var(--mono);font-size:20px;color:var(--ink-dim);cursor:pointer;border:none;background:none;line-height:1}
+  .dh .close:hover{color:var(--alert)}
+  .db{flex:1;overflow-y:auto;padding:22px 26px}
+  .dfield{margin-bottom:16px}
+  .dfield label{display:block;font-family:var(--mono);font-size:10px;letter-spacing:1.5px;color:var(--ink-dim);text-transform:uppercase;margin-bottom:6px}
+  .dfield input{width:100%;background:var(--bg);border:1px solid var(--line-bright);color:var(--ink);font-family:var(--mono);font-size:12.5px;padding:10px 12px;border-radius:3px}
+  .dfield input:focus{outline:none;border-color:var(--phosphor);box-shadow:0 0 0 1px var(--phosphor-dim)}
+  .acts{display:flex;flex-direction:column;gap:9px;margin-bottom:22px}
+  .act{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--bg);border:1px solid var(--line-bright);border-radius:4px;padding:12px 14px;cursor:pointer;transition:all .2s}
+  .act:hover{border-color:var(--phosphor);background:rgba(56,232,160,.04)}
+  .act:disabled{opacity:.4;cursor:not-allowed}
+  .act .al{font-weight:600;font-size:13px}
+  .act .ad{font-family:var(--mono);font-size:10.5px;color:var(--ink-dim);margin-top:2px}
+  .act .atok{font-family:var(--mono);font-size:10px;color:var(--amber);white-space:nowrap}
+  .act .step-no{font-family:var(--mono);font-size:9px;color:var(--ink-faint);display:block;text-align:right;margin-top:2px}
+
+  .console{background:#070a09;border:1px solid var(--line);border-radius:4px;padding:14px;font-family:var(--mono);font-size:11.5px;min-height:120px;max-height:340px;overflow-y:auto}
+  .console .cl{padding:4px 0;border-bottom:1px solid rgba(31,42,39,.5);line-height:1.6}
+  .console .cl:last-child{border:none}
+  .console .ct{color:var(--ink-faint);margin-right:8px}
+  .console .cm{color:var(--phosphor)}
+  .console .preview{margin-top:6px;padding:8px 10px;background:var(--panel-2);border-left:2px solid var(--cyan);color:var(--ink);border-radius:2px;white-space:pre-wrap}
+  .console .preview.img{border-color:var(--amber);color:var(--amber)}
+  .console .preview.redirect{border-left-color:var(--phosphor);background:rgba(56,232,160,.05);display:flex;flex-direction:column;gap:8px;white-space:normal}
+  .passthrough-btn{display:inline-block;font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.5px;color:var(--bg);background:var(--phosphor);padding:9px 14px;border-radius:3px;text-decoration:none;transition:all .2s;align-self:flex-start;box-shadow:0 0 16px rgba(56,232,160,.25)}
+  .passthrough-btn:hover{box-shadow:0 0 24px rgba(56,232,160,.5);transform:translateX(2px)}
+  .redirect-hint{font-family:var(--mono);font-size:10px;color:var(--ink-dim);letter-spacing:.5px}
+  .console-empty{color:var(--ink-faint);text-align:center;padding:30px 0}
+
+  .toast-wrap{position:fixed;bottom:22px;right:22px;z-index:600;display:flex;flex-direction:column;gap:9px}
+  .toast{font-family:var(--mono);font-size:12px;padding:11px 16px;border-radius:3px;background:var(--panel);border:1px solid var(--phosphor-dim);color:var(--phosphor);box-shadow:0 8px 30px rgba(0,0,0,.5);animation:rise .3s;max-width:330px}
+  .toast.err{border-color:var(--alert-dim);color:var(--alert)}
+  .toast.tok{border-color:var(--amber-dim);color:var(--amber)}
+
+  @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+  .empty{text-align:center;padding:40px 20px;color:var(--ink-faint);font-family:var(--mono);font-size:12px}
+</style>
+</head>
+<body>
+  <!-- LOGIN -->
+  <div id="login">
+    <div class="login-card">
+      <div class="mk"><span>W</span></div>
+      <h1>WORKBUDDY <b>沙箱工作台</b></h1>
+      <p>选择身份进入沙箱 · 员工只见本业务线</p>
+      <div id="acct-list"></div>
+    </div>
+  </div>
+
+  <!-- WORKBENCH -->
+  <div id="app" style="display:none">
+    <header class="top">
+      <div class="top-in">
+        <div class="who">
+          <div class="mk"><span id="who-init">W</span></div>
+          <div>
+            <h2 id="who-name">—</h2>
+            <div class="line-tag" id="who-line">—</div>
+          </div>
+        </div>
+        <div class="top-right">
+          <div class="clock" id="clock">--:--:--</div>
+          <div class="switch" id="logout">⇄ 切换身份</div>
+        </div>
+      </div>
+    </header>
+
+    <div class="wrap z">
+      <!-- SOP -->
+      <div class="sop">
+        <h3>▶ 本业务线 SOP 流程 · <span class="ln" id="sop-line">—</span></h3>
+        <div class="stepper" id="stepper"></div>
+      </div>
+
+      <div class="cols">
+        <div>
+          <div class="sec-lbl">业务线 Agent · 点击进入操作台</div>
+          <div class="agent-wall" id="wall"></div>
+
+          <div class="sec-lbl">我的任务 · SOP 进度</div>
+          <div class="tasks" id="tasks"><div class="empty">暂无任务，进入 agent 操作台开始干活</div></div>
+        </div>
+
+        <aside>
+          <div class="today">
+            <h3>◷ 我的今日</h3>
+            <div class="stat-big">
+              <div class="stat-box"><div class="v" id="s-tasks">0</div><div class="k">完成任务</div></div>
+              <div class="stat-box tok"><div class="v" id="s-tokens">0</div><div class="k">Token 消耗</div></div>
+            </div>
+            <div class="sec-lbl" style="font-size:10px;letter-spacing:2px">Agent 调用分布</div>
+            <div class="agbreak" id="agbreak"><div class="empty" style="padding:14px">尚无调用</div></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- DRAWER -->
+  <div id="scrim"></div>
+  <div id="drawer">
+    <div class="dh">
+      <div style="display:flex;gap:14px">
+        <div class="dic" id="d-ic">▣</div>
+        <div class="dt">
+          <h2 id="d-name">Agent</h2>
+          <div class="dsub" id="d-sum">—</div>
+          <div class="dpno" id="d-pno">—</div>
+        </div>
+      </div>
+      <button class="close" id="d-close">✕</button>
+    </div>
+    <div class="db">
+      <div class="dfield">
+        <label>当前任务对象</label>
+        <input id="d-subject" placeholder="如 iPad / 主播01 / 名单A" />
+      </div>
+      <div class="sec-lbl" style="font-size:10px">可执行动作</div>
+      <div class="acts" id="d-acts"></div>
+      <div class="sec-lbl" style="font-size:10px">操作控制台 · 实时产物</div>
+      <div class="console" id="d-console"><div class="console-empty">执行动作后，agent 产物与 token 消耗将在此实时回显</div></div>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="toasts"></div>
+
+<script>
+const API=location.origin;
+let ME=null, CUR_AGENT=null, CUR_TASK=null;
+
+const ACCTS=[
+  {id:'emp_social',name:'小媒 · 自媒体运营',role:'员工',line:'自媒体营销线',ic:'📈'},
+  {id:'emp_live',name:'小切 · 直播切片师',role:'员工',line:'直播切片线',ic:'🎬'},
+  {id:'emp_voice',name:'小呼 · 语音质检员',role:'员工',line:'语音考核线',ic:'📞'},
+  {id:'boss',name:'老板 · 全局视角',role:'BOSS',line:'看板驾驶舱',ic:'👁',boss:true},
+];
+
+function toast(m,kind=''){const t=document.createElement('div');t.className='toast '+kind;t.textContent=m;document.getElementById('toasts').appendChild(t);setTimeout(()=>{t.style.opacity=0;t.style.transition='opacity .4s';setTimeout(()=>t.remove(),400)},3000)}
+function tick(){const d=new Date(),p=n=>String(n).padStart(2,'0');document.getElementById('clock').textContent=`${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`}
+setInterval(tick,1000);tick();
+
+// ---------- login ----------
+function renderLogin(){
+  const box=document.getElementById('acct-list');
+  box.innerHTML=ACCTS.map(a=>`<button class="acct ${a.boss?'boss':''}" data-id="${a.id}">
+    <span class="ic">${a.ic}</span>
+    <span><span class="nm">${a.name}</span><br/><span class="rl">${a.role} · ${a.line}</span></span>
+  </button>`).join('');
+  box.querySelectorAll('.acct').forEach(b=>b.addEventListener('click',()=>doLogin(b.dataset.id)));
+}
+async function doLogin(id){
+  if(id==='boss'){ location.href='/'; return; }  // 老板去看板
+  const r=await fetch(`${API}/login`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({employee_id:id})});
+  if(!r.ok){ toast('登录失败',' err'); return; }
+  ME=await r.json();
+  document.getElementById('login').style.display='none';
+  document.getElementById('app').style.display='';
+  document.getElementById('who-init').textContent=ME.name.slice(0,1);
+  document.getElementById('who-name').textContent=ME.name;
+  await Promise.all([loadSop(),loadAgents(),refresh()]);
+}
+document.getElementById('logout').addEventListener('click',()=>{ME=null;document.getElementById('app').style.display='none';document.getElementById('login').style.display='';});
+
+// ---------- SOP stepper ----------
+let SOP=[];
+async function loadSop(){
+  const r=await fetch(`${API}/me/sop?employee_id=${ME.id}`);const d=await r.json();
+  SOP=d.steps;
+  document.getElementById('who-line').textContent=d.label;
+  document.getElementById('sop-line').textContent=d.label;
+  renderStepper(0);
+}
+function renderStepper(maxStep){
+  const el=document.getElementById('stepper');
+  el.innerHTML=SOP.map((s,i)=>{
+    const n=i+1, done=n<=maxStep, gate=s.includes('闸口');
+    const bar=i<SOP.length-1?`<div class="bar ${done?'done':''}"></div>`:'';
+    return `<div class="step ${done?'done':''} ${gate?'gate':''}">
+      <div class="node"><div class="dot">${done?'✓':n}</div><div class="lbl">${s}</div></div>${bar}</div>`;
+  }).join('');
+}
+
+// ---------- agent wall ----------
+async function loadAgents(){
+  const r=await fetch(`${API}/me/agents?employee_id=${ME.id}`);const ags=await r.json();
+  const wall=document.getElementById('wall');
+  wall.innerHTML=ags.map((a,i)=>`<div class="agent-card ${a.type.toLowerCase()}" data-key="${a.key}" style="animation:rise .5s ${i*.06}s both">
+    <div class="ahd"><span class="ic">${a.icon}</span><span class="pno">${a.project_no}</span></div>
+    <div class="an">${a.name}</div>
+    <div class="asum">${a.summary}</div>
+    <div class="atype">${a.type==='CORE'?'● 核心 · 可操作':'○ 共享 · 可查看'}<span class="acount">${a.actions.length} 个动作</span></div>
+  </div>`).join('');
+  wall.querySelectorAll('.agent-card').forEach(c=>c.addEventListener('click',()=>openAgent(c.dataset.key)));
+}
+
+// ---------- drawer ----------
+async function openAgent(key){
+  const r=await fetch(`${API}/agents/${key}?employee_id=${ME.id}`);
+  if(!r.ok){ toast('无权访问该 agent',' err'); return; }
+  CUR_AGENT=await r.json(); CUR_TASK=null;
+  document.getElementById('d-ic').textContent=CUR_AGENT.icon;
+  document.getElementById('d-name').textContent=CUR_AGENT.name;
+  document.getElementById('d-sum').textContent=CUR_AGENT.summary;
+  document.getElementById('d-pno').textContent=CUR_AGENT.project_no+' · '+(CUR_AGENT.type==='CORE'?'核心业务 Agent':'共享基础设施 Agent');
+  document.getElementById('d-subject').value='';
+  document.getElementById('d-console').innerHTML='<div class="console-empty">执行动作后，agent 产物与 token 消耗将在此实时回显</div>';
+  renderActs();
+  document.getElementById('scrim').classList.add('open');
+  document.getElementById('drawer').classList.add('open');
+}
+function closeDrawer(){document.getElementById('scrim').classList.remove('open');document.getElementById('drawer').classList.remove('open');refresh();}
+document.getElementById('d-close').addEventListener('click',closeDrawer);
+document.getElementById('scrim').addEventListener('click',closeDrawer);
+
+function renderActs(){
+  const el=document.getElementById('d-acts');
+  el.innerHTML=CUR_AGENT.actions.map(a=>`<button class="act" data-act="${a.key}">
+    <span><span class="al">${a.label}</span><span class="ad">${a.desc||''}</span></span>
+    <span><span class="atok">~${(a.token_in+a.token_out).toLocaleString()} tok</span>${a.sop_step?`<span class="step-no">SOP ${a.sop_step}</span>`:''}</span>
+  </button>`).join('');
+  el.querySelectorAll('.act').forEach(b=>b.addEventListener('click',()=>runAction(b.dataset.act)));
+}
+
+async function runAction(actKey){
+  const subject=document.getElementById('d-subject').value.trim();
+  const params={};
+  // 文案生成动作：把对象名作为 copy 兜底，便于演示合规校验
+  if(actKey==='gen_copy' && subject) params.copy = subject+' 上新，品质之选';
+  const body={task_id:CUR_TASK, subject:subject||null, params};
+  try{
+    const r=await fetch(`${API}/agents/${CUR_AGENT.key}/actions/${actKey}?employee_id=${ME.id}`,
+      {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const res=await r.json();
+    if(!r.ok){ logConsole('错误', res.detail||'执行失败', null, true); toast(res.detail||'执行失败',' err'); return; }
+    if(res.task_id){ CUR_TASK=res.task_id; document.getElementById('d-subject').value = res.task?.subject||subject; }
+    const out=res.output||{};
+    logConsole(actLabel(actKey), out.summary||'完成', out.preview, false, res.token);
+    toast(`+${res.token} token · ${actLabel(actKey)}`, 'tok');
+    if(res.task){ renderStepper(res.task.sop_step); }
+    refresh();
+  }catch(e){ logConsole('错误', e.message, null, true); }
+}
+function actLabel(k){return (CUR_AGENT.actions.find(a=>a.key===k)||{}).label||k}
+
+function logConsole(title,msg,preview,err,tok){
+  const c=document.getElementById('d-console');
+  if(c.querySelector('.console-empty')) c.innerHTML='';
+  const t=new Date(),p=n=>String(n).padStart(2,'0');
+  let pv='';
+  if(preview){
+    if(preview.type==='image'||preview.type==='video') pv=`<div class="preview img">🖼 ${preview.content}</div>`;
+    else if(preview.type==='list') pv=`<div class="preview">${preview.content.map(x=>'· '+x).join('\n')}</div>`;
+    else if(preview.type==='kv') pv=`<div class="preview">${Object.entries(preview.content).map(([k,v])=>`${k}: ${v}`).join('  ')}</div>`;
+    else if(preview.type==='redirect') pv=`<div class="preview redirect"><a href="${preview.url}" target="_blank" rel="noopener" class="passthrough-btn">🔗 去项目2 完成「${preview.label||'人工交互'}」 →</a><span class="redirect-hint">完成后回到本页,进度条将自动前进</span></div>`;
+    else pv=`<div class="preview">${preview.content}</div>`;
+  }
+  const tokTag=tok?` <span style="color:var(--amber)">+${tok}tok</span>`:'';
+  const line=`<div class="cl"><span class="ct">${p(t.getHours())}:${p(t.getMinutes())}:${p(t.getSeconds())}</span><span class="cm" style="${err?'color:var(--alert)':''}">${title}</span>${tokTag} ${msg}${pv}</div>`;
+  c.insertAdjacentHTML('beforeend',line); c.scrollTop=c.scrollHeight;
+}
+
+// ---------- tasks + stats ----------
+async function refresh(){
+  const [tk,st]=await Promise.all([
+    fetch(`${API}/me/tasks?employee_id=${ME.id}`).then(r=>r.json()),
+    fetch(`${API}/me/stats/today?employee_id=${ME.id}`).then(r=>r.json()),
+  ]);
+  renderTasks(tk); renderStats(st);
+  // 透传模式：有进行中任务时加速轮询,进度条跟随项目2 前端操作前进
+  const active=tk.some(t=>t.status==='RUNNING');
+  scheduleRefresh(active?2000:6000);
+}
+let _refreshTimer=null;
+function scheduleRefresh(ms){
+  if(_refreshTimer) clearTimeout(_refreshTimer);
+  _refreshTimer=setTimeout(()=>{ if(ME) refresh(); }, ms);
+}
+function renderTasks(list){
+  const el=document.getElementById('tasks');
+  if(!list.length){el.innerHTML='<div class="empty">暂无任务，进入 agent 操作台开始干活</div>';return;}
+  el.innerHTML=list.map(t=>{
+    const gate=t.status==='SUSPENDED';
+    return `<div class="trow">
+      <div class="th"><div class="ts">${t.subject}<span class="tid">#${t.task_id}</span></div><span class="st ${t.status}">${t.status}</span></div>
+      <div class="pbar ${gate?'gate':''}"><i style="width:${t.progress}%"></i></div>
+      <div class="meta"><span>SOP ${t.sop_step}/${t.sop_total} · ${t.sop_current}</span><span>${t.token_total.toLocaleString()} tok</span></div>
+      ${t.alert?`<div class="meta" style="color:var(--amber);margin-top:4px">⚠️ ${t.alert}</div>`:''}
+    </div>`;
+  }).join('');
+}
+function renderStats(s){
+  document.getElementById('s-tasks').textContent=s.completed_tasks;
+  document.getElementById('s-tokens').textContent=s.total_tokens.toLocaleString();
+  const el=document.getElementById('agbreak');
+  const ents=Object.entries(s.by_agent||{});
+  if(!ents.length){el.innerHTML='<div class="empty" style="padding:14px">尚无调用</div>';return;}
+  el.innerHTML=ents.map(([n,v])=>`<div class="abk"><span class="nm">${n}</span><span class="vl">${v.calls}次 · <b>${v.tokens.toLocaleString()}</b>tok</span></div>`).join('');
+}
+
+renderLogin();
+</script>
+</body>
+</html>
