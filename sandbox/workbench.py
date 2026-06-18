@@ -43,8 +43,14 @@ BANNED_WORDS = ["最", "第一", "国家级", "顶级", "绝对", "永久"]
 class WorkbenchService:
     def __init__(self, conductor: WorkflowConductor) -> None:
         self.c = conductor
-        self.tokens: list[TokenRecord] = []          # 全量 token 记账流水
+        # 全量 token 记账流水：启动时从持久层加载（改进建议 P1-1）
+        self.tokens: list[TokenRecord] = list(conductor.store.load_tokens())
         self._ext_clients: dict[str, Project2Client] = {}   # agent_key → 外部客户端（懒建）
+
+    def _record_token(self, rec: TokenRecord) -> None:
+        """记一条 token 流水并 write-through 落库"""
+        self.tokens.append(rec)
+        self.c.store.save_token(rec)
 
     def _ext_client(self, agent_key: str) -> Project2Client | None:
         """按 EXTERNAL_ENDPOINTS 懒建外部 agent 客户端"""
@@ -74,17 +80,30 @@ class WorkbenchService:
             raise PermissionError("仅员工可操作业务线 agent")
         return emp
 
+    @staticmethod
+    def _external_frontend_url(agent_key: str) -> str | None:
+        """外部 agent 独立前端首页（点击卡片时新标签打开）"""
+        cfg = external_endpoint(agent_key)
+        if not cfg:
+            return None
+        url = cfg.get("frontend_url")
+        return url.rstrip("/") if url else None
+
+    def _agent_payload(self, agent, emp: Employee) -> dict:
+        payload = {
+            "key": agent.key, "name": agent.name, "project_no": agent.project_no,
+            "type": agent.type.value, "icon": agent.icon, "summary": agent.summary,
+            "actions": [act.model_dump() for act in agent.actions],
+        }
+        frontend = self._external_frontend_url(agent.key)
+        if frontend:
+            payload["external_frontend_url"] = frontend
+        return payload
+
     # ---------- 本线 agent 列表 ----------
     def agents_of(self, employee_id: str) -> list[dict]:
         emp = self._require_employee(employee_id)
-        out = []
-        for a in agents_for_pipeline(emp.pipeline):
-            out.append({
-                "key": a.key, "name": a.name, "project_no": a.project_no,
-                "type": a.type.value, "icon": a.icon, "summary": a.summary,
-                "actions": [act.model_dump() for act in a.actions],
-            })
-        return out
+        return [self._agent_payload(a, emp) for a in agents_for_pipeline(emp.pipeline)]
 
     def agent_detail(self, employee_id: str, agent_key: str) -> dict:
         emp = self._require_employee(employee_id)
@@ -94,12 +113,10 @@ class WorkbenchService:
         # 隔离校验：核心 agent 必须属于本线；共享 agent 三线可用
         if agent.type == AgentType.CORE and agent.pipeline != emp.pipeline:
             raise PermissionError(f"无权访问其他业务线的 agent: {agent_key}")
-        return {
-            "key": agent.key, "name": agent.name, "project_no": agent.project_no,
-            "type": agent.type.value, "icon": agent.icon, "summary": agent.summary,
-            "actions": [act.model_dump() for act in agent.actions],
-            "pipeline": emp.pipeline.value, "sop": SOP_STEPS[emp.pipeline],
-        }
+        detail = self._agent_payload(agent, emp)
+        detail["pipeline"] = emp.pipeline.value
+        detail["sop"] = SOP_STEPS[emp.pipeline]
+        return detail
 
     # ---------- 本线任务（隔离）----------
     def my_tasks(self, employee_id: str) -> list[dict]:
@@ -115,17 +132,279 @@ class WorkbenchService:
         out.sort(key=lambda x: x["updated_at"], reverse=True)
         return out
 
+    # 项目2 Graph 节点 → 小媒 SOP 步序（小媒SOP与运营Agent节点映射.md §4.1）
+    _P2_NODE_TO_SOP: dict[str, int] = {
+        "plan_topics": 1,
+        "human_select_topic": 2,
+        "topic_selection": 1,
+        "write_draft": 3,
+        "human_review": 4,
+        "extract_visuals": 5,
+        "generate_images": 6,
+    }
+
+    @staticmethod
+    def _normalize_interrupt(info) -> dict:
+        if not info:
+            return {}
+        if isinstance(info, list):
+            return info[0] if info and isinstance(info[0], dict) else {}
+        return info if isinstance(info, dict) else {}
+
+    @classmethod
+    def _metric_node_names(cls, node_metrics: list) -> set[str]:
+        return {m.get("node_name") for m in node_metrics if m.get("node_name")}
+
+    @classmethod
+    def _effective_topics(cls, vals: dict, interrupt: dict, result: dict) -> list:
+        """项目2 常把选题放在 interrupt.options 而非 values.generated_topics（与前端 App.vue 一致）。"""
+        topics = vals.get("generated_topics") or result.get("generated_topics") or []
+        if topics:
+            return topics
+        if interrupt.get("action_required") == "select_topic":
+            return interrupt.get("options") or []
+        return []
+
+    @classmethod
+    def _effective_article(cls, vals: dict, interrupt: dict, result: dict) -> str:
+        article = vals.get("article_content") or result.get("copy") or ""
+        if article:
+            return article
+        if interrupt.get("action_required") == "review":
+            return interrupt.get("article_preview") or ""
+        return ""
+
+    @classmethod
+    def compute_sop_visual(cls, st: dict | None, task: SandboxTask) -> dict:
+        """按 Graph 状态计算每步完成情况（completed 列表 + 当前 active 步）。"""
+        vals = dict((st or {}).get("values") or {})
+        r = task.result
+        if not vals.get("generated_topics") and r.get("generated_topics"):
+            vals["generated_topics"] = r["generated_topics"]
+        if not vals.get("selected_topic") and r.get("selected_topic"):
+            vals["selected_topic"] = r["selected_topic"]
+        if not vals.get("article_content") and r.get("copy"):
+            vals["article_content"] = r["copy"]
+        if not vals.get("visual_points") and r.get("visual_points"):
+            vals["visual_points"] = r["visual_points"]
+        if not vals.get("image_urls") and r.get("images"):
+            vals["image_urls"] = r["images"]
+        if not vals.get("review_status") and r.get("review_status"):
+            vals["review_status"] = r["review_status"]
+        if not vals.get("status") and r.get("p2_status"):
+            vals["status"] = r["p2_status"]
+
+        metrics = (st or {}).get("node_metrics") or vals.get("node_metrics") or []
+        nodes = cls._metric_node_names(metrics)
+        interrupt = cls._normalize_interrupt((st or {}).get("interrupt_info") if st else None)
+        if not interrupt.get("action_required") and r.get("interrupt_action"):
+            interrupt = {"action_required": r["interrupt_action"], "options": r.get("generated_topics") or []}
+        action_req = interrupt.get("action_required")
+        next_nodes = set((st or {}).get("next_nodes") or [])
+
+        topics = cls._effective_topics(vals, interrupt, r)
+        article = cls._effective_article(vals, interrupt, r)
+
+        completed: set[int] = set()
+        if (topics or "plan_topics" in nodes or (r.get("thread_id") and task.sop_step >= 1)
+                or action_req in ("select_topic", "review")):
+            completed.add(1)
+        if (vals.get("selected_topic") or vals.get("status") == "topic_selected"
+                or action_req == "review" or article or "write_draft" in nodes):
+            completed.add(2)
+        if article or "write_draft" in nodes:
+            completed.add(3)
+        if vals.get("review_status") == "approved" or "human_review" in nodes:
+            completed.add(4)
+        if "extract_visuals" in nodes or vals.get("visual_points"):
+            completed.add(5)
+
+        images = vals.get("image_urls") or []
+        p2_done = bool((st or {}).get("is_completed") and images) or bool(r.get("p2_agent_done"))
+        if images or "generate_images" in nodes or p2_done:
+            completed.add(6)
+
+        if task.sop_step >= 7 and task.status == TaskStatus.SUSPENDED:
+            completed.add(7)
+        if task.status in (TaskStatus.COMPLETED, TaskStatus.APPROVED):
+            completed.update(range(1, 8))
+
+        active = 1
+        for i in range(1, 8):
+            if i not in completed:
+                active = i
+                break
+        else:
+            active = 7
+
+        if action_req == "select_topic":
+            completed.discard(2)
+            active = 2
+        elif action_req == "review":
+            completed.discard(4)
+            active = 4
+        elif not action_req:
+            running = {
+                "topic_selection": 2, "write_draft": 3, "human_review": 4,
+                "extract_visuals": 5, "generate_images": 6,
+            }
+            for nn in next_nodes:
+                if nn in running:
+                    active = running[nn]
+                    completed.discard(active)
+                    break
+
+        max_step = max(completed) if completed else 0
+        if active not in completed and active > 1:
+            max_step = max(max_step, active - 1)
+
+        return {
+            "completed": sorted(completed),
+            "active": active,
+            "max_step": max_step,
+            "p2_agent_done": p2_done,
+        }
+
+    @classmethod
+    def compute_p2_sop_step(cls, st: dict, floor: int = 0) -> tuple[int, bool]:
+        """按 state 推算最大 SOP 步序（单调不回退）。"""
+        stub = SandboxTask(pipeline=PipelineType.SOCIAL_MARKETING, batch_id="stub", subject="stub")
+        stub.sop_step = floor
+        stub.result = {}
+        vis = cls.compute_sop_visual(st, stub)
+        step = max(floor, vis["max_step"])
+        if vis["active"] not in vis["completed"]:
+            step = max(step, vis["active"] - 1)
+        return step, vis["p2_agent_done"]
+
+    def _apply_p2_state(self, task: SandboxTask, st: dict) -> None:
+        """把项目2 state 回写到 task.result，并推进 sop_step（不低于当前值）。"""
+        vals = st.get("values") or {}
+        interrupt = self._normalize_interrupt(st.get("interrupt_info"))
+
+        if vals.get("generated_topics"):
+            task.result["generated_topics"] = vals["generated_topics"]
+        elif interrupt.get("action_required") == "select_topic" and interrupt.get("options"):
+            task.result["generated_topics"] = interrupt["options"]
+        if vals.get("selected_topic"):
+            task.result["selected_topic"] = vals["selected_topic"]
+        if vals.get("article_content"):
+            task.result["copy"] = vals["article_content"]
+        elif interrupt.get("action_required") == "review" and interrupt.get("article_preview"):
+            task.result["copy"] = interrupt["article_preview"]
+        if vals.get("image_urls"):
+            task.result["images"] = vals["image_urls"]
+        if vals.get("visual_points"):
+            task.result["visual_points"] = vals["visual_points"]
+        if vals.get("revision_count") is not None:
+            task.result["revision_count"] = vals["revision_count"]
+
+        task.result["p2_status"] = vals.get("status") or st.get("status")
+        task.result["interrupt_action"] = interrupt.get("action_required")
+
+        vis = self.compute_sop_visual(st, task)
+        task.result["sop_completed"] = vis["completed"]
+        task.result["sop_active"] = vis["active"]
+        task.result["p2_agent_done"] = vis["p2_agent_done"]
+        new_step = vis["max_step"]
+        if vis["active"] not in vis["completed"]:
+            new_step = max(new_step, vis["active"] - 1)
+        task.sop_step = max(task.sop_step, new_step)
+
+    def _sync_p2_tokens(self, employee_id: str, task: SandboxTask, st: dict) -> int:
+        """补记项目2 node_metrics 的真实 token 增量，返回本次 delta。"""
+        real_total = Project2Client.sum_tokens(st.get("node_metrics", []))
+        already = sum(r.total for r in self.tokens
+                      if r.task_id == task.id and r.agent == "social_agent" and r.action == "p2_sync")
+        delta = real_total - already
+        if delta > 0:
+            self._record_token(TokenRecord(
+                employee=employee_id, pipeline=task.pipeline, agent="social_agent",
+                action="p2_sync", task_id=task.id, token_in=0, token_out=delta))
+            task.token_total += delta
+        return max(delta, 0)
+
+    async def _pull_p2_state(self, employee_id: str, task: SandboxTask) -> dict:
+        """拉取并应用项目2 state（sync_task 与 run_action 共用）。"""
+        ext = self._ext_client("social_agent")
+        if ext is None:
+            raise Project2Error("social_agent 未配置外部端点")
+        thread_id = task.result.get("thread_id")
+        if not thread_id:
+            raise Project2Error("该任务尚未发起项目2 工作流")
+        st = await ext.get_state(thread_id)
+        self._apply_p2_state(task, st)
+        delta = self._sync_p2_tokens(employee_id, task, st)
+        if task.status not in (TaskStatus.SUSPENDED, TaskStatus.COMPLETED, TaskStatus.APPROVED):
+            task.status = TaskStatus.RUNNING
+        task.log("项目2同步", f"状态 {task.result.get('p2_status')}，SOP→{task.sop_step}，token+{delta}")
+        self.c.persist(task)
+        return st
+
+    async def sync_task(self, employee_id: str, task_id: str) -> dict:
+        """拉取项目2 工作流 state，回写沙箱任务（小媒 SOP 透传闭环）。"""
+        emp = self._require_employee(employee_id)
+        task = self.c.tasks.get(task_id)
+        if not task:
+            raise KeyError(f"任务不存在: {task_id}")
+        if task.pipeline != emp.pipeline or task.owner_employee not in (None, employee_id):
+            raise PermissionError("无权同步其他业务线/他人的任务")
+
+        if not task.result.get("thread_id"):
+            return {"synced": False, "reason": "该任务尚未发起项目2 工作流",
+                    "task": self._task_view(task, SOP_STEPS[emp.pipeline])}
+
+        try:
+            st = await self._pull_p2_state(employee_id, task)
+        except Project2Offline:
+            return {"synced": False, "reason": "项目2 离线",
+                    "task": self._task_view(task, SOP_STEPS[emp.pipeline])}
+        except Project2Error as e:
+            return {"synced": False, "reason": str(e),
+                    "task": self._task_view(task, SOP_STEPS[emp.pipeline])}
+
+        return {
+            "synced": True,
+            "p2_status": task.result.get("p2_status"),
+            "p2_agent_done": task.result.get("p2_agent_done", False),
+            "task": self._task_view(task, SOP_STEPS[emp.pipeline]),
+        }
+
     def _task_view(self, t: SandboxTask, steps: list[str]) -> dict:
         total = len(steps)
-        pct = round(min(t.sop_step, total) / total * 100) if total else 0
-        cur = steps[t.sop_step - 1] if 1 <= t.sop_step <= total else ("未开始" if t.sop_step == 0 else "完成")
-        return {
+        completed_list = t.result.get("sop_completed") or []
+        if completed_list and t.result.get("thread_id"):
+            pct = round(len(completed_list) / total * 100) if total else 0
+        else:
+            pct = round(min(t.sop_step, total) / total * 100) if total else 0
+        if t.status in (TaskStatus.COMPLETED, TaskStatus.APPROVED):
+            cur = "已全部完成"
+        elif 1 <= t.sop_step <= total:
+            cur = steps[t.sop_step - 1]
+        else:
+            cur = "未开始"
+
+        view: dict = {
             "task_id": t.id, "subject": t.subject, "status": t.status.value,
             "risk": t.risk.value, "sop_step": t.sop_step, "sop_total": total,
             "sop_current": cur, "progress": pct, "token_total": t.token_total,
             "alert": t.alert_message, "note": t.result.get("note"),
             "updated_at": t.updated_at.isoformat(),
+            "has_thread_id": bool(t.result.get("thread_id")),
+            "p2_agent_done": bool(t.result.get("p2_agent_done")),
+            "revision_count": t.result.get("revision_count", 0),
+            "sop_completed": t.result.get("sop_completed", []),
+            "sop_active": t.result.get("sop_active", 0),
         }
+        if t.pipeline == PipelineType.SOCIAL_MARKETING and t.result.get("p2_agent_done"):
+            copy = t.result.get("copy") or ""
+            images = t.result.get("images") or []
+            view["preview"] = {
+                "topic": t.result.get("selected_topic") or t.subject,
+                "copy_snippet": (copy[:80] + "…") if len(copy) > 80 else copy,
+                "image_count": len(images),
+            }
+        return view
 
     def my_sop(self, employee_id: str) -> dict:
         emp = self._require_employee(employee_id)
@@ -143,6 +422,8 @@ class WorkbenchService:
         if not action:
             raise KeyError(f"动作不存在: {agent_key}.{action_key}")
 
+        ext = self._ext_client(agent_key)
+
         # 关联或新建任务（共享 agent 的查询类动作可无任务）
         task = None
         if req.task_id:
@@ -152,9 +433,13 @@ class WorkbenchService:
         if task is None and agent.type == AgentType.CORE:
             task = self._new_task(emp, req.subject or f"{emp.pipeline.label}-{uuid.uuid4().hex[:4]}")
 
+        if (action_key == "submit_assets" and agent_key == "social_agent"
+                and ext is not None and task is not None
+                and not task.result.get("p2_agent_done")):
+            raise PermissionError("请先在项目2 完成配图生成，再点「同步项目2 进度」后提交闸口")
+
         # 产物：优先走真实外部 agent（项目2），失败/离线降级 mock
         real_tokens = None
-        ext = self._ext_client(agent_key)
         if ext is not None:
             output, real_tokens = await self._call_project2(ext, agent_key, action_key, task, req.params)
         else:
@@ -169,7 +454,7 @@ class WorkbenchService:
             rec = TokenRecord(employee=employee_id, pipeline=emp.pipeline, agent=agent_key,
                               action=action_key, task_id=task.id if task else None,
                               token_in=action.token_in, token_out=action.token_out)
-        self.tokens.append(rec)
+        self._record_token(rec)
 
         # SOP 步进 + 任务累计
         if task is not None:
@@ -179,9 +464,16 @@ class WorkbenchService:
             task.token_total += rec.total
             task.log(f"{agent.name}·{action.label}", output.get("summary", ""))
             task.result.update(output.get("result", {}))
+            # 项目2 真实链路：有 thread_id 时拉 state 对齐 SOP
+            if ext is not None and agent_key == "social_agent" and task.result.get("thread_id"):
+                try:
+                    await self._pull_p2_state(employee_id, task)
+                except (Project2Offline, Project2Error):
+                    pass  # 离线/错误不阻塞动作回显
             # 提交类动作 → 跑到闸口，按敏感判定挂起
             if action_key in ("submit_assets", "submit_dataset"):
                 self._gate(task, agent_key)
+            self.c.persist(task)
 
         return {
             "agent": agent_key, "action": action_key,
@@ -206,7 +498,11 @@ class WorkbenchService:
                 topics = res.get("topics", [])
                 return ({
                     "summary": f"项目2 已生成 {len(topics)} 个选题（thread {res.get('thread_id','')[:8]}）",
-                    "result": {"topics": topics, "thread_id": res.get("thread_id")},
+                    "result": {
+                        "topics": topics,
+                        "generated_topics": topics,
+                        "thread_id": res.get("thread_id"),
+                    },
                     "preview": {"type": "list", "content": topics or ["（无选题返回）"]},
                 }, tok or None)
 
@@ -233,6 +529,8 @@ class WorkbenchService:
                     "result": {
                         "copy": vals.get("article_content", ""),
                         "images": vals.get("image_urls", []),
+                        "selected_topic": vals.get("selected_topic", ""),
+                        "visual_points": vals.get("visual_points", []),
                         "status": st.get("status"),
                     },
                     "preview": {"type": "text",
@@ -255,12 +553,15 @@ class WorkbenchService:
 
     def _new_task(self, emp: Employee, subject: str) -> SandboxTask:
         batch_id = f"WB-{emp.id}-{datetime.now():%Y%m%d}"
-        self.c.batches.setdefault(batch_id, [])
-        self.c.batch_meta.setdefault(batch_id, {"pipeline": emp.pipeline, "ts": datetime.now()})
+        if batch_id not in self.c.batches:
+            self.c.batches[batch_id] = []
+            self.c.batch_meta[batch_id] = {"pipeline": emp.pipeline, "ts": datetime.now()}
+            self.c.store.save_batch(batch_id, emp.pipeline.value, datetime.now().isoformat())
         t = SandboxTask(pipeline=emp.pipeline, batch_id=batch_id, subject=subject,
                         owner_employee=emp.id)
         self.c.tasks[t.id] = t
         self.c.batches[batch_id].append(t.id)
+        self.c.persist(t)
         return t
 
     def _gate(self, task: SandboxTask, agent_key: str) -> None:
@@ -274,18 +575,18 @@ class WorkbenchService:
             task.flag_sensitive(SensitiveReason.COMPLIANCE,
                                 "样本待汇入微调引擎，需确认是否进化模型", "[确认进化]")
         else:
-            # 批量群发上线属敏感闸口，但合规通过 → 落安全区等老板一键放行
+            task.sop_step = max(task.sop_step, 7)
             task.risk = task.risk  # 保持 SAFE
             task.status = TaskStatus.SUSPENDED
-            task.result["note"] = "前置处理完成，等待老板放行分发"
+            task.result["note"] = "Agent 产出已完成，等待老板放行分发"
 
     def _mock_output(self, agent_key: str, action_key: str, task, params: dict) -> dict:
         """占位 mock 产物（留出真实 agent 接入口）"""
         subj = task.subject if task else params.get("subject", "")
         K = f"{agent_key}.{action_key}"
         if K == "social_agent.fetch_trend":
-            return {"summary": f"提取 {subj} 趋势：热度上升，聊天记录 {random.randint(50,500)} 条",
-                    "result": {"trend": "热度上升"}}
+            return {"summary": f"（mock）已生成 {subj} 相关选题候选",
+                    "result": {"generated_topics": [f"{subj}选题{i}" for i in range(1, 4)]}}
         if K == "social_agent.gen_copy":
             copy = params.get("copy") or f"{subj} 上新，品质之选，限时优惠"
             return {"summary": f"生成文案：{copy}", "result": {"copy": copy},
@@ -346,16 +647,21 @@ class WorkbenchService:
     # ---------- 统计 (REQUIREMENTS §7) ----------
     def stats_today(self, employee_id: str) -> dict:
         emp = self.login(employee_id)
-        recs = [r for r in self.tokens if r.employee == employee_id]
+        today = datetime.now().date()
+        # 仅统计当天的 token 流水（改进建议 P1-2：此前未按日期过滤）
+        recs = [r for r in self.tokens
+                if r.employee == employee_id and r.ts.date() == today]
         done = [t for t in self.c.tasks.values()
                 if t.owner_employee == employee_id and t.status in
-                (TaskStatus.APPROVED, TaskStatus.COMPLETED)]
+                (TaskStatus.APPROVED, TaskStatus.COMPLETED)
+                and t.updated_at.date() == today]
         by_agent: dict[str, dict] = {}
         for r in recs:
             a = by_agent.setdefault(r.agent, {"calls": 0, "tokens": 0})
             a["calls"] += 1
             a["tokens"] += r.total
         return {
+            "date": today.strftime("%Y-%m-%d"),
             "employee": emp.name, "employee_id": emp.id,
             "pipeline": emp.pipeline.value if emp.pipeline else None,
             "completed_tasks": len(done),
@@ -364,31 +670,38 @@ class WorkbenchService:
             "by_agent": {AGENTS[k].name if k in AGENTS else k: v for k, v in by_agent.items()},
         }
 
-    def stats_daily(self) -> dict:
-        """全员日终统计 (老板视角)"""
+    def stats_daily(self, date: str | None = None) -> dict:
+        """全员日终统计 (老板视角)。date 形如 YYYY-MM-DD，默认今天（改进建议 P1-2）"""
+        from datetime import date as _date
+        target = _date.fromisoformat(date) if date else datetime.now().date()
+
         by_emp: dict[str, dict] = {}
         by_pipeline: dict[str, dict] = {}
         by_agent: dict[str, dict] = {}
-        for r in self.tokens:
-            e = by_emp.setdefault(r.employee, {"name": EMPLOYEES[r.employee].name, "calls": 0, "tokens": 0})
+        day_recs = [r for r in self.tokens if r.ts.date() == target]
+        for r in day_recs:
+            ename = EMPLOYEES[r.employee].name if r.employee in EMPLOYEES else r.employee
+            e = by_emp.setdefault(r.employee, {"name": ename, "calls": 0, "tokens": 0})
             e["calls"] += 1; e["tokens"] += r.total
             p = by_pipeline.setdefault(r.pipeline.value, {"label": r.pipeline.label, "calls": 0, "tokens": 0})
             p["calls"] += 1; p["tokens"] += r.total
-            a = by_agent.setdefault(r.agent, {"name": AGENTS[r.agent].name, "calls": 0, "tokens": 0})
+            aname = AGENTS[r.agent].name if r.agent in AGENTS else r.agent
+            a = by_agent.setdefault(r.agent, {"name": aname, "calls": 0, "tokens": 0})
             a["calls"] += 1; a["tokens"] += r.total
 
-        tasks = list(self.c.tasks.values())
+        # 任务计数按当天 updated_at 过滤
+        tasks = [t for t in self.c.tasks.values() if t.updated_at.date() == target]
         done = [t for t in tasks if t.status in (TaskStatus.APPROVED, TaskStatus.COMPLETED)]
         suspended = [t for t in tasks if t.status == TaskStatus.SUSPENDED]
         rejected = [t for t in tasks if t.status == TaskStatus.REJECTED]
         return {
-            "date": datetime.now().strftime("%Y-%m-%d"),
+            "date": target.strftime("%Y-%m-%d"),
             "totals": {
                 "completed_tasks": len(done),
                 "suspended_tasks": len(suspended),
                 "rejected_tasks": len(rejected),
-                "total_calls": len(self.tokens),
-                "total_tokens": sum(r.total for r in self.tokens),
+                "total_calls": len(day_recs),
+                "total_tokens": sum(r.total for r in day_recs),
             },
             "by_employee": by_emp,
             "by_pipeline": by_pipeline,

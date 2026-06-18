@@ -58,17 +58,30 @@
 
   /* ---------- SOP STEPPER ---------- */
   .sop{background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:20px 24px;margin-bottom:26px}
-  .sop h3{font-family:var(--mono);font-size:11px;letter-spacing:2.5px;color:var(--ink-dim);text-transform:uppercase;margin-bottom:18px;display:flex;align-items:center;gap:10px}
+  .sop h3{font-family:var(--mono);font-size:11px;letter-spacing:2.5px;color:var(--ink-dim);text-transform:uppercase;margin-bottom:18px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .sop h3 .ln{color:var(--cyan)}
+  .sop-ctrl{margin-left:auto;display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0}
+  .sop-ctrl input{width:min(220px,42vw);background:var(--bg);border:1px solid var(--line-bright);color:var(--ink);font-family:var(--mono);font-size:11px;padding:7px 10px;border-radius:3px}
+  .sop-ctrl button{font-family:var(--mono);font-size:10px;letter-spacing:.5px;padding:7px 12px;border-radius:3px;cursor:pointer;color:var(--bg);background:var(--phosphor);border:1px solid var(--phosphor)}
+  .sop-sync{font-family:var(--mono);font-size:10px;color:var(--ink-faint);letter-spacing:.5px;margin-top:10px}
+  .sop-sync.live{color:var(--cyan)}
   .stepper{display:flex;align-items:center;gap:0;overflow-x:auto;padding-bottom:4px}
   .step{display:flex;align-items:center;flex:none}
   .step .node{display:flex;flex-direction:column;align-items:center;gap:7px;min-width:84px}
   .step .dot{width:30px;height:30px;border-radius:50%;border:1.5px solid var(--line-bright);display:grid;place-items:center;font-family:var(--mono);font-size:12px;color:var(--ink-faint);background:var(--bg);transition:all .3s}
   .step .lbl{font-family:var(--mono);font-size:10.5px;color:var(--ink-faint);text-align:center;letter-spacing:.5px}
-  .step.done .dot{border-color:var(--phosphor);color:var(--phosphor);box-shadow:0 0 12px rgba(56,232,160,.3)}
-  .step.done .lbl{color:var(--ink-dim)}
+  .step.done .dot{border-color:var(--phosphor);color:var(--bg);background:var(--phosphor);box-shadow:0 0 16px rgba(56,232,160,.55)}
+  .step.done.just-lit .dot{animation:sopLit .7s ease}
+  @keyframes sopLit{0%{box-shadow:0 0 0 rgba(56,232,160,0);transform:scale(.85)}50%{box-shadow:0 0 28px rgba(56,232,160,.85);transform:scale(1.08)}100%{box-shadow:0 0 16px rgba(56,232,160,.55);transform:scale(1)}}
+  .step.done .lbl{color:var(--phosphor);font-weight:500}
   .step.gate .dot{border-color:var(--amber);color:var(--amber)}
   .step.gate .lbl{color:var(--amber)}
+  .step.pause .dot{border-color:var(--cyan);color:var(--cyan);box-shadow:0 0 10px rgba(63,208,224,.25)}
+  .step.pause .lbl{color:var(--cyan)}
+  .step.active .dot{border-color:var(--phosphor);color:var(--bg);background:var(--phosphor);box-shadow:0 0 16px rgba(56,232,160,.45)}
+  .step.active .lbl{color:var(--phosphor)}
+  .step.agent-done .dot{border-color:var(--phosphor);background:rgba(56,232,160,.15);color:var(--phosphor);box-shadow:0 0 18px rgba(56,232,160,.5)}
+  .step.agent-done .lbl{color:var(--phosphor);font-weight:600}
   .step .bar{width:40px;height:1.5px;background:var(--line-bright);margin:0 -2px;margin-bottom:24px}
   .step.done .bar{background:var(--phosphor-dim)}
 
@@ -92,6 +105,7 @@
   .agent-card .asum{font-size:11.5px;color:var(--ink-dim);line-height:1.5;min-height:34px}
   .agent-card .atype{font-family:var(--mono);font-size:9.5px;letter-spacing:1px;margin-top:12px;color:var(--accent,var(--phosphor))}
   .agent-card .acount{float:right;color:var(--ink-faint)}
+  .agent-card .ext-tag{margin-left:8px;color:var(--cyan);font-size:9px;letter-spacing:.5px}
 
   /* task list */
   .tasks{background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:6px 18px 14px}
@@ -107,10 +121,19 @@
   .st.APPROVED,.st.COMPLETED{color:var(--phosphor);border-color:var(--phosphor-dim)}
   .st.PENDING{color:var(--ink-dim);border-color:var(--line-bright)}
   .st.REJECTED{color:var(--alert);border-color:var(--alert-dim)}
-  .trow .meta{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:10.5px;color:var(--ink-dim)}
-  .pbar{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin:8px 0 6px}
-  .pbar i{display:block;height:100%;background:var(--phosphor);box-shadow:0 0 8px var(--phosphor);transition:width .6s}
-  .pbar.gate i{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+  .trow .meta{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:10.5px;color:var(--ink-dim);margin-top:4px}
+  .sync-btn{margin-top:9px;font-family:var(--mono);font-size:10.5px;letter-spacing:.5px;color:var(--cyan);background:transparent;border:1px solid color-mix(in srgb,var(--cyan) 35%,transparent);padding:6px 11px;border-radius:3px;cursor:pointer;transition:all .2s}
+  .sync-btn:hover{background:rgba(63,208,224,.08);border-color:var(--cyan);box-shadow:0 0 12px rgba(63,208,224,.25)}
+  .sync-btn:disabled{opacity:.5;cursor:wait}
+  .tpreview{margin-top:8px;padding:10px 12px;background:rgba(56,232,160,.04);border:1px solid var(--phosphor-dim);border-radius:3px;font-family:var(--mono);font-size:10.5px;color:var(--ink-dim);line-height:1.6}
+  .tpreview b{color:var(--phosphor);font-weight:600}
+  .tpreview .done-tag{color:var(--phosphor);font-size:10px;letter-spacing:.5px;margin-bottom:4px;display:block}
+  .act.disabled{opacity:.45;pointer-events:none;filter:grayscale(.3)}
+
+  /* social quick bar（无抽屉，在此启动/提交） */
+  .quick-bar{display:none}
+  .gate-btn{color:var(--amber)!important;border-color:var(--amber-dim)!important}
+  .gate-btn:hover{background:rgba(240,164,55,.08)!important;border-color:var(--amber)!important}
 
   /* my today */
   .today{background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:20px;position:sticky;top:96px}
@@ -136,6 +159,8 @@
   .dh .dt h2{font-size:17px;font-weight:600}
   .dh .dt .dsub{font-family:var(--mono);font-size:11px;color:var(--ink-dim);margin-top:3px}
   .dh .dt .dpno{font-family:var(--mono);font-size:10px;color:var(--cyan);letter-spacing:1px;margin-top:6px}
+  .dh .dt .d-ext{display:inline-block;margin-top:10px;font-family:var(--mono);font-size:11px;color:var(--phosphor);text-decoration:none;border:1px solid var(--phosphor-dim);padding:6px 10px;border-radius:3px;transition:all .2s}
+  .dh .dt .d-ext:hover{background:rgba(56,232,160,.08);box-shadow:0 0 12px rgba(56,232,160,.2)}
   .dh .close{font-family:var(--mono);font-size:20px;color:var(--ink-dim);cursor:pointer;border:none;background:none;line-height:1}
   .dh .close:hover{color:var(--alert)}
   .db{flex:1;overflow-y:auto;padding:22px 26px}
@@ -207,16 +232,22 @@
     <div class="wrap z">
       <!-- SOP -->
       <div class="sop">
-        <h3>▶ 本业务线 SOP 流程 · <span class="ln" id="sop-line">—</span></h3>
+        <h3>▶ 本业务线 SOP · <span class="ln" id="sop-line">—</span>
+          <span class="sop-ctrl" id="sop-ctrl" style="display:none">
+            <input id="wf-subject" placeholder="主题方向" />
+            <button type="button" id="wf-start">启动</button>
+          </span>
+        </h3>
         <div class="stepper" id="stepper"></div>
+        <div class="sop-sync" id="sop-sync-hint"></div>
       </div>
 
       <div class="cols">
         <div>
-          <div class="sec-lbl">业务线 Agent · 点击进入操作台</div>
+          <div class="sec-lbl">业务线 Agent · 点击自媒体 Agent 跳转项目2</div>
           <div class="agent-wall" id="wall"></div>
 
-          <div class="sec-lbl">我的任务 · SOP 进度</div>
+          <div class="sec-lbl">我的任务</div>
           <div class="tasks" id="tasks"><div class="empty">暂无任务，进入 agent 操作台开始干活</div></div>
         </div>
 
@@ -245,6 +276,7 @@
           <h2 id="d-name">Agent</h2>
           <div class="dsub" id="d-sum">—</div>
           <div class="dpno" id="d-pno">—</div>
+          <a class="d-ext" id="d-ext" href="#" target="_blank" rel="noopener" style="display:none">↗ 打开项目2 运营界面</a>
         </div>
       </div>
       <button class="close" id="d-close">✕</button>
@@ -265,7 +297,7 @@
 
 <script>
 const API=location.origin;
-let ME=null, CUR_AGENT=null, CUR_TASK=null;
+let ME=null, CUR_AGENT=null, CUR_TASK=null, CUR_TASK_META=null, TASKS_CACHE=[], LAST_SOP_DONE=new Set(), SOCIAL_FRONTEND='';
 
 const ACCTS=[
   {id:'emp_social',name:'小媒 · 自媒体运营',role:'员工',line:'自媒体营销线',ic:'📈'},
@@ -297,6 +329,7 @@ async function doLogin(id){
   document.getElementById('who-init').textContent=ME.name.slice(0,1);
   document.getElementById('who-name').textContent=ME.name;
   await Promise.all([loadSop(),loadAgents(),refresh()]);
+  document.getElementById('wf-start').addEventListener('click',startWorkflow);
 }
 document.getElementById('logout').addEventListener('click',()=>{ME=null;document.getElementById('app').style.display='none';document.getElementById('login').style.display='';});
 
@@ -307,36 +340,94 @@ async function loadSop(){
   SOP=d.steps;
   document.getElementById('who-line').textContent=d.label;
   document.getElementById('sop-line').textContent=d.label;
-  renderStepper(0);
+  renderStepper({completed:[], active:1}, []);
 }
-function renderStepper(maxStep){
+function mergeSopProgress(tasks){
+  const wt=(tasks||[]).filter(t=>t.has_thread_id);
+  if(!wt.length) return {completed:[], active:1};
+  wt.sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at)));
+  const t=wt[0];
+  let completed=t.sop_completed||[];
+  let active=t.sop_active||1;
+  if(!completed.length&&t.sop_step>0){
+    completed=Array.from({length:Math.min(t.sop_step,t.sop_total||7)},(_,i)=>i+1);
+    active=Math.min(t.sop_step+1,t.sop_total||7);
+  }
+  return {completed, active, p2_agent_done:t.p2_agent_done};
+}
+function renderStepper(progress, tasks){
+  progress=progress||mergeSopProgress(tasks||TASKS_CACHE);
+  const completed=new Set(progress.completed||[]);
+  const active=progress.active||1;
+  const anyAgentDone=progress.p2_agent_done||(tasks||[]).some(t=>t.p2_agent_done);
   const el=document.getElementById('stepper');
   el.innerHTML=SOP.map((s,i)=>{
-    const n=i+1, done=n<=maxStep, gate=s.includes('闸口');
+    const n=i+1, done=completed.has(n), gate=s.includes('闸口'), pause=s.includes('⏸');
+    const agentDone=n===6&&anyAgentDone&&done;
+    const isActive=n===active&&!done;
+    const justLit=done&&!LAST_SOP_DONE.has(n);
     const bar=i<SOP.length-1?`<div class="bar ${done?'done':''}"></div>`:'';
-    return `<div class="step ${done?'done':''} ${gate?'gate':''}">
-      <div class="node"><div class="dot">${done?'✓':n}</div><div class="lbl">${s}</div></div>${bar}</div>`;
+    const cls=['step', done?'done':'', justLit?'just-lit':'', gate?'gate':'', pause&&isActive?'pause':'', isActive?'active':'', agentDone?'agent-done':''].filter(Boolean).join(' ');
+    return `<div class="${cls}">
+      <div class="node"><div class="dot">${done?'✓':(isActive&&pause?'⏸':n)}</div><div class="lbl">${s}</div></div>${bar}</div>`;
   }).join('');
+  LAST_SOP_DONE=new Set(completed);
+}
+function openProject2(url){
+  if(!url){ toast('未配置项目2 地址',' err'); return; }
+  const w=window.open(url,'_blank','noopener');
+  if(!w) toast('跳转被浏览器拦截，请允许弹窗',' err');
+  else toast('已打开项目2 运营界面');
+}
+async function startWorkflow(){
+  const subject=document.getElementById('wf-subject').value.trim();
+  if(!subject){ toast('请填写主题方向',' err'); return; }
+  try{
+    const r=await fetch(`${API}/agents/social_agent/actions/fetch_trend?employee_id=${ME.id}`,
+      {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({subject,params:{}})});
+    const res=await r.json();
+    if(!r.ok){ toast(res.detail||'启动失败',' err'); return; }
+    toast('工作流已启动 · 请到项目2 完成选题与写稿');
+    if(SOCIAL_FRONTEND) openProject2(SOCIAL_FRONTEND);
+    refresh();
+  }catch(e){ toast('启动失败：'+e.message,' err'); }
 }
 
 // ---------- agent wall ----------
 async function loadAgents(){
   const r=await fetch(`${API}/me/agents?employee_id=${ME.id}`);const ags=await r.json();
+  const social=ags.find(a=>a.key==='social_agent');
+  SOCIAL_FRONTEND=social&&social.external_frontend_url?social.external_frontend_url:'';
+  document.getElementById('sop-ctrl').style.display=social?'flex':'none';
   const wall=document.getElementById('wall');
-  wall.innerHTML=ags.map((a,i)=>`<div class="agent-card ${a.type.toLowerCase()}" data-key="${a.key}" style="animation:rise .5s ${i*.06}s both">
+  wall.innerHTML=ags.map((a,i)=>`<div class="agent-card ${a.type.toLowerCase()}" data-key="${a.key}" data-ext="${a.external_frontend_url||''}" style="animation:rise .5s ${i*.06}s both">
     <div class="ahd"><span class="ic">${a.icon}</span><span class="pno">${a.project_no}</span></div>
     <div class="an">${a.name}</div>
     <div class="asum">${a.summary}</div>
-    <div class="atype">${a.type==='CORE'?'● 核心 · 可操作':'○ 共享 · 可查看'}<span class="acount">${a.actions.length} 个动作</span></div>
+    <div class="atype">${a.type==='CORE'?'● 核心 · 点击跳转项目2':'○ 共享 · 可查看'}${a.external_frontend_url?'<span class="ext-tag">↗ 独立界面</span>':''}<span class="acount">${a.actions.length} 个动作</span></div>
   </div>`).join('');
-  wall.querySelectorAll('.agent-card').forEach(c=>c.addEventListener('click',()=>openAgent(c.dataset.key)));
+  wall.querySelectorAll('.agent-card').forEach(c=>c.addEventListener('click',()=>{
+    const key=c.dataset.key, ext=c.dataset.ext;
+    if(key==='social_agent'){
+      openProject2(ext||SOCIAL_FRONTEND);
+      return;
+    }
+    openAgent(key, ext||null);
+  }));
 }
 
 // ---------- drawer ----------
-async function openAgent(key){
+async function openAgent(key, extUrl=null){
   const r=await fetch(`${API}/agents/${key}?employee_id=${ME.id}`);
   if(!r.ok){ toast('无权访问该 agent',' err'); return; }
-  CUR_AGENT=await r.json(); CUR_TASK=null;
+  CUR_AGENT=await r.json(); CUR_TASK=null; CUR_TASK_META=null;
+  const ext=extUrl||CUR_AGENT.external_frontend_url||null;
+  document.getElementById('d-ext').style.display=ext?'':'none';
+  if(ext){
+    const btn=document.getElementById('d-ext');
+    btn.href=ext;
+    btn.textContent='↗ 打开项目2 运营界面';
+  }
   document.getElementById('d-ic').textContent=CUR_AGENT.icon;
   document.getElementById('d-name').textContent=CUR_AGENT.name;
   document.getElementById('d-sum').textContent=CUR_AGENT.summary;
@@ -353,11 +444,15 @@ document.getElementById('scrim').addEventListener('click',closeDrawer);
 
 function renderActs(){
   const el=document.getElementById('d-acts');
-  el.innerHTML=CUR_AGENT.actions.map(a=>`<button class="act" data-act="${a.key}">
-    <span><span class="al">${a.label}</span><span class="ad">${a.desc||''}</span></span>
+  const isSocial=CUR_AGENT&&CUR_AGENT.key==='social_agent';
+  const canSubmit=!isSocial||(CUR_TASK_META&&CUR_TASK_META.p2_agent_done);
+  el.innerHTML=CUR_AGENT.actions.map(a=>{
+    const locked=isSocial&&a.key==='submit_assets'&&!canSubmit;
+    return `<button class="act ${locked?'disabled':''}" data-act="${a.key}" ${locked?'disabled':''}>
+    <span><span class="al">${a.label}</span><span class="ad">${a.desc||''}${locked?' · 需先完成 Agent 配图':''}</span></span>
     <span><span class="atok">~${(a.token_in+a.token_out).toLocaleString()} tok</span>${a.sop_step?`<span class="step-no">SOP ${a.sop_step}</span>`:''}</span>
-  </button>`).join('');
-  el.querySelectorAll('.act').forEach(b=>b.addEventListener('click',()=>runAction(b.dataset.act)));
+  </button>`}).join('');
+  el.querySelectorAll('.act:not(.disabled)').forEach(b=>b.addEventListener('click',()=>runAction(b.dataset.act)));
 }
 
 async function runAction(actKey){
@@ -371,11 +466,11 @@ async function runAction(actKey){
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const res=await r.json();
     if(!r.ok){ logConsole('错误', res.detail||'执行失败', null, true); toast(res.detail||'执行失败',' err'); return; }
-    if(res.task_id){ CUR_TASK=res.task_id; document.getElementById('d-subject').value = res.task?.subject||subject; }
+    if(res.task_id){ CUR_TASK=res.task_id; CUR_TASK_META=res.task||null; document.getElementById('d-subject').value = res.task?.subject||subject; }
     const out=res.output||{};
     logConsole(actLabel(actKey), out.summary||'完成', out.preview, false, res.token);
     toast(`+${res.token} token · ${actLabel(actKey)}`, 'tok');
-    if(res.task){ renderStepper(res.task.sop_step); }
+    if(res.task){ renderStepper(mergeSopProgress([res.task]), [res.task]); renderActs(); }
     refresh();
   }catch(e){ logConsole('错误', e.message, null, true); }
 }
@@ -400,14 +495,30 @@ function logConsole(title,msg,preview,err,tok){
 
 // ---------- tasks + stats ----------
 async function refresh(){
-  const [tk,st]=await Promise.all([
+  let [tk,st]=await Promise.all([
     fetch(`${API}/me/tasks?employee_id=${ME.id}`).then(r=>r.json()),
     fetch(`${API}/me/stats/today?employee_id=${ME.id}`).then(r=>r.json()),
   ]);
+  const syncable=tk.filter(t=>t.has_thread_id&&(t.status==='RUNNING'||t.status==='SUSPENDED'));
+  if(syncable.length){
+    await Promise.all(syncable.map(t=>
+      fetch(`${API}/me/tasks/${t.task_id}/sync?employee_id=${ME.id}`,{method:'POST'}).catch(()=>null)
+    ));
+    tk=await fetch(`${API}/me/tasks?employee_id=${ME.id}`).then(r=>r.json());
+  }
+  TASKS_CACHE=tk;
   renderTasks(tk); renderStats(st);
-  // 透传模式：有进行中任务时加速轮询,进度条跟随项目2 前端操作前进
-  const active=tk.some(t=>t.status==='RUNNING');
-  scheduleRefresh(active?2000:6000);
+  renderStepper(mergeSopProgress(tk), tk);
+  const hint=document.getElementById('sop-sync-hint');
+  const live=tk.some(t=>t.has_thread_id&&(t.status==='RUNNING'||t.status==='SUSPENDED'));
+  if(hint) hint.className='sop-sync'+(live?' live':'');
+  if(hint) hint.textContent=live?'● 正在同步项目2 进度，节点完成即变亮':'先在上方填写主题并启动，再到项目2 操作';
+  if(CUR_TASK){
+    CUR_TASK_META=tk.find(t=>t.task_id===CUR_TASK)||CUR_TASK_META;
+    if(CUR_AGENT) renderActs();
+  }
+  const active=tk.some(t=>t.status==='RUNNING'&&t.has_thread_id);
+  scheduleRefresh(active?1500:8000);
 }
 let _refreshTimer=null;
 function scheduleRefresh(ms){
@@ -416,16 +527,50 @@ function scheduleRefresh(ms){
 }
 function renderTasks(list){
   const el=document.getElementById('tasks');
-  if(!list.length){el.innerHTML='<div class="empty">暂无任务，进入 agent 操作台开始干活</div>';return;}
+  if(!list.length){el.innerHTML='<div class="empty">填写主题并「启动工作流」，或去项目2 操作后回到本页自动同步</div>';return;}
   el.innerHTML=list.map(t=>{
-    const gate=t.status==='SUSPENDED';
+    const canSync=t.has_thread_id&&(t.status==='RUNNING'||t.status==='SUSPENDED');
+    const prev=t.preview?`<div class="tpreview"><span class="done-tag">✓ 运营 Agent 产出完成</span>
+      🏷 选题：<b>${t.preview.topic||t.subject}</b><br/>
+      📄 文章：${t.preview.copy_snippet||'—'}<br/>
+      🖼 配图：<b>${t.preview.image_count||0}</b> 张</div>`:'';
+    const rev=t.revision_count>0?`<div class="meta" style="margin-top:4px">↻ 第 ${t.revision_count} 次修改</div>`:'';
     return `<div class="trow">
       <div class="th"><div class="ts">${t.subject}<span class="tid">#${t.task_id}</span></div><span class="st ${t.status}">${t.status}</span></div>
-      <div class="pbar ${gate?'gate':''}"><i style="width:${t.progress}%"></i></div>
-      <div class="meta"><span>SOP ${t.sop_step}/${t.sop_total} · ${t.sop_current}</span><span>${t.token_total.toLocaleString()} tok</span></div>
+      <div class="meta"><span>${t.sop_current||('SOP '+t.sop_step+'/'+t.sop_total)}</span><span>${t.token_total.toLocaleString()} tok</span></div>
+      ${prev}${rev}
       ${t.alert?`<div class="meta" style="color:var(--amber);margin-top:4px">⚠️ ${t.alert}</div>`:''}
+      ${canSync?`<button class="sync-btn" data-task="${t.task_id}">↻ 同步项目2 进度</button>`:''}
+      ${t.p2_agent_done&&t.status==='RUNNING'?`<button class="sync-btn gate-btn" data-gate="${t.task_id}">提交闸口 · 申请分发</button>`:''}
     </div>`;
   }).join('');
+  el.querySelectorAll('.sync-btn:not(.gate-btn)').forEach(b=>b.addEventListener('click',()=>syncTask(b.dataset.task,b)));
+  el.querySelectorAll('.gate-btn').forEach(b=>b.addEventListener('click',()=>submitGate(b.dataset.gate,b)));
+}
+async function submitGate(taskId,btn){
+  const old=btn.textContent; btn.disabled=true; btn.textContent='提交中…';
+  try{
+    const r=await fetch(`${API}/agents/social_agent/actions/submit_assets?employee_id=${ME.id}`,
+      {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task_id:taskId,params:{}})});
+    const res=await r.json();
+    if(!r.ok){ toast(res.detail||'提交失败',' err'); }
+    else{ toast('已提交闸口，等待老板批准'); refresh(); }
+  }catch(e){ toast('提交失败：'+e.message,' err'); }
+  finally{ btn.disabled=false; btn.textContent=old; }
+}
+async function syncTask(taskId,btn){
+  const old=btn.textContent; btn.disabled=true; btn.textContent='↻ 同步中…';
+  try{
+    const r=await fetch(`${API}/me/tasks/${taskId}/sync?employee_id=${ME.id}`,{method:'POST'});
+    const res=await r.json();
+    if(!r.ok){ toast(res.detail||'同步失败',' err'); }
+    else if(res.synced){
+      toast(`✓ 已同步 · SOP ${res.task?.sop_step}/${res.task?.sop_total}${res.p2_agent_done?' · Agent 已完成':''}`);
+    }
+    else{ toast(`项目2 未同步：${res.reason}`,'tok'); }
+    refresh();
+  }catch(e){ toast('同步失败：'+e.message,' err'); }
+  finally{ btn.disabled=false; btn.textContent=old; }
 }
 function renderStats(s){
   document.getElementById('s-tasks').textContent=s.completed_tasks;

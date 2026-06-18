@@ -28,10 +28,12 @@ workbench = WorkbenchService(conductor)
 async def lifespan(app: FastAPI):
     print("Workbuddy 智能沙箱调度引擎已上线。")
     print("已将 8 个项目解耦并归流至【自媒体营销】【直播切片】【语音考核】3 条纵向高并发流水线，底层 MCP 总线已就绪。")
+    print(f"持久化：SQLite @ {conductor.store.path}（已加载 {len(conductor.tasks)} 个任务 / {len(workbench.tokens)} 条 token 流水）")
     yield
+    conductor.store.close()
 
 
-app = FastAPI(title="Workbuddy 智能沙箱调度引擎", version="3.0", lifespan=lifespan)
+app = FastAPI(title="Workbuddy 智能沙箱调度引擎", version="3.3", lifespan=lifespan)
 
 
 @app.get("/", summary="批处理决策看板 (前端)")
@@ -158,6 +160,11 @@ async def my_tasks(employee_id: str):
     return _wrap(lambda: workbench.my_tasks(employee_id))
 
 
+@app.post("/me/tasks/{task_id}/sync", summary="同步项目2 工作流进度回沙箱任务（透传闭环）")
+async def sync_task(task_id: str, employee_id: str):
+    return await _awrap(workbench.sync_task(employee_id, task_id))
+
+
 @app.get("/me/sop", summary="本业务线 SOP 步骤定义")
 async def my_sop(employee_id: str):
     return _wrap(lambda: workbench.my_sop(employee_id))
@@ -174,8 +181,8 @@ async def board_staff():
 
 
 @app.get("/stats/daily", summary="全员日终统计 (老板)")
-async def stats_daily():
-    return workbench.stats_daily()
+async def stats_daily(date: str | None = None):
+    return _wrap(lambda: workbench.stats_daily(date))
 
 
 # 静态资源挂载（前端看板的 css/js 等，若有）

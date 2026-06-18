@@ -31,7 +31,7 @@ class Project2Client:
         self,
         base_url: str = "http://localhost:8000",
         api_prefix: str = "/api/v1",
-        frontend_url: str = "http://localhost:5173",
+        frontend_url: str = "http://localhost:3000",
         username: str = "sandbox",
         password: str = "sandbox123",
         timeout: float = 20.0,

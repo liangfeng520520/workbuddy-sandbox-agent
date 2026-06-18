@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# 环境变量与密钥
+.env
+.env.local
+
+# SQLite 持久化数据
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+sandbox_data/
+
+# 日志
+logs/
+*.log
+
+# IDE
+.idea/
+.vscode/

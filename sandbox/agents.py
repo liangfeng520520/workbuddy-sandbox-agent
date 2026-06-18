@@ -6,6 +6,8 @@ SOP_STEPS 定义三条线的流程节点，供进度步进器使用。
 """
 from __future__ import annotations
 
+import os
+
 from .models import AgentActionDef, AgentDef, AgentType, PipelineType
 
 A = AgentActionDef  # 简写
@@ -14,7 +16,13 @@ A = AgentActionDef  # 简写
 # ---------- 三条业务线 SOP 步骤定义 (REQUIREMENTS §5.1) ----------
 SOP_STEPS: dict[PipelineType, list[str]] = {
     PipelineType.SOCIAL_MARKETING: [
-        "提取趋势", "RAG增强", "生图生视频", "打标入库", "[闸口]人审", "多渠道分发",
+        "启动 · 生成选题",
+        "人工选题 ⏸",
+        "AI 撰写文章",
+        "人工审稿 ⏸",
+        "提取配图要点",
+        "生成配图 · Agent 完成",
+        "[闸口] 提交分发",
     ],
     PipelineType.LIVE_CLIPPING: [
         "取录像", "挑高光切片", "加字幕", "回传素材中心", "[闸口]人审", "矩阵号分发",
@@ -32,20 +40,16 @@ AGENTS: dict[str, AgentDef] = {
     "social_agent": AgentDef(
         key="social_agent", name="自媒体 Agent", project_no="项目2",
         type=AgentType.CORE, pipeline=PipelineType.SOCIAL_MARKETING, icon="📈",
-        summary="生成营销文案、海报、短视频并打标入库",
+        summary="对接项目2 LangGraph：选题 → 写稿 → 审稿 → 配图，完成后提交沙箱闸口",
         actions=[
-            A(key="fetch_trend", label="拉取趋势", token_in=200, token_out=300, sop_step=1,
-              desc="从数据中台提取热度与聊天记录摘要"),
-            A(key="gen_copy", label="生成文案", token_in=400, token_out=800, sop_step=2,
-              desc="RAG 增强生成营销文案（合规校验）"),
-            A(key="gen_poster", label="生成海报", token_in=600, token_out=2400, sop_step=3,
-              desc="文生图生成营销海报"),
-            A(key="gen_video", label="生成短视频", token_in=1500, token_out=6500, sop_step=3,
-              desc="生成带货短视频"),
-            A(key="regen", label="改 Prompt 重生", token_in=500, token_out=2000, sop_step=3,
-              desc="调整 prompt 重新生成（token 叠加）"),
-            A(key="submit_assets", label="提交素材中心", token_in=100, token_out=100, sop_step=4,
-              desc="打标入库，进入人审闸口"),
+            A(key="fetch_trend", label="启动工作流 · 生成选题", token_in=200, token_out=300, sop_step=1,
+              desc="调用项目2 /workflow/start，生成 5 个候选选题"),
+            A(key="gen_copy", label="去项目2 · 选题与写稿", token_in=400, token_out=800, sop_step=0,
+              desc="跳转项目2 完成人工选题与 AI 写稿（进度靠同步）"),
+            A(key="gen_poster", label="去项目2 · 审稿", token_in=600, token_out=2400, sop_step=0,
+              desc="跳转项目2 完成人工审稿（通过/驳回）"),
+            A(key="submit_assets", label="提交闸口 · 申请分发", token_in=100, token_out=100, sop_step=7,
+              desc="Agent 配图完成后回收产物并进入老板闸口"),
         ],
     ),
 
@@ -171,20 +175,21 @@ def get_action(agent_key: str, action_key: str) -> AgentActionDef | None:
 EXTERNAL_ENDPOINTS: dict[str, dict] = {
     "social_agent": {
         "kind": "rest_langgraph",
-        "base_url": "http://localhost:8000",
-        "api_prefix": "/api/v1",
-        "frontend_url": "http://localhost:5173",   # 项目2 Vue 前端,透传目标
-        "auth": {"username": "sandbox", "password": "sandbox123"},
+        "base_url": os.getenv("PROJECT2_BASE_URL", "http://localhost:8000"),
+        "api_prefix": os.getenv("PROJECT2_API_PREFIX", "/api/v1"),
+        "frontend_url": os.getenv("PROJECT2_FRONTEND_URL", "http://localhost:3000"),  # 项目2 Vite 默认 3000（见 vite.config.js）
+        "auth": {
+            "username": os.getenv("PROJECT2_USERNAME", "sandbox"),
+            "password": os.getenv("PROJECT2_PASSWORD", "sandbox123"),
+        },
         # 沙箱动作 → 项目2 调用方式
         #   start       : 调 /workflow/start,返回选题
         #   passthrough : 需人工,返回透传链接让员工去项目2 前端完成
         "action_map": {
-            "fetch_trend":   {"call": "start"},                        # 启动=生成选题
-            "gen_copy":      {"call": "passthrough", "to": "select_topic"},  # 选题→写稿
-            "gen_poster":    {"call": "passthrough", "to": "review"},        # 审稿→配图
-            "gen_video":     {"call": "passthrough", "to": "review"},
-            "regen":         {"call": "passthrough", "to": "review"},
-            "submit_assets": {"call": "collect"},                      # 回收产物+token
+            "fetch_trend":   {"call": "start"},
+            "gen_copy":      {"call": "passthrough", "to": "select_topic"},
+            "gen_poster":    {"call": "passthrough", "to": "review"},
+            "submit_assets": {"call": "collect"},
         },
     },
 }

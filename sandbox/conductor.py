@@ -22,6 +22,7 @@ from .models import (
     TaskStatus,
 )
 from .pipelines import PIPELINE_REGISTRY, Pipeline
+from .store import Store
 
 # 每条业务线的最大并发数（阈值熔断 — 防止高并发击穿资源）
 LINE_CONCURRENCY = {
@@ -44,6 +45,27 @@ class WorkflowConductor:
             pt: asyncio.Semaphore(n) for pt, n in LINE_CONCURRENCY.items()
         }
         self._running: set[asyncio.Task] = set()
+        self.store = Store()
+        self._load_from_store()
+
+    def _load_from_store(self) -> None:
+        """启动时从 SQLite 恢复任务与批次到内存（改进建议 P1-1）"""
+        for bid, pipeline, ts in self.store.load_batches():
+            self.batches.setdefault(bid, [])
+            try:
+                self.batch_meta[bid] = {"pipeline": PipelineType(pipeline),
+                                        "ts": datetime.fromisoformat(ts)}
+            except ValueError:
+                continue
+        for task in self.store.load_tasks():
+            self.tasks[task.id] = task
+            self.batches.setdefault(task.batch_id, [])
+            if task.id not in self.batches[task.batch_id]:
+                self.batches[task.batch_id].append(task.id)
+
+    def persist(self, task: SandboxTask) -> None:
+        """write-through：任务状态变更即时落库"""
+        self.store.save_task(task)
 
     # ---------- 提交批量任务 ----------
     async def submit_batch(self, sub: BatchSubmission) -> str:
@@ -51,6 +73,7 @@ class WorkflowConductor:
         batch_id = f"{sub.pipeline.name[:3]}-{datetime.now():%Y%m%d}-{uuid.uuid4().hex[:4]}"
         self.batches[batch_id] = []
         self.batch_meta[batch_id] = {"pipeline": sub.pipeline, "ts": datetime.now()}
+        self.store.save_batch(batch_id, sub.pipeline.value, datetime.now().isoformat())
 
         for subject in sub.subjects:
             task = SandboxTask(
@@ -59,6 +82,7 @@ class WorkflowConductor:
             )
             self.tasks[task.id] = task
             self.batches[batch_id].append(task.id)
+            self.persist(task)
             # 每个对象一个独立 asyncio 线程 → 多线程隔离
             at = asyncio.create_task(self._run_thread(task))
             self._running.add(at)
@@ -79,6 +103,8 @@ class WorkflowConductor:
                 task.status = TaskStatus.FAILED
                 task.error = str(exc)
                 task.log("异常", f"线程报错挂起：{exc}")
+            finally:
+                self.persist(task)
 
     async def wait_batch(self, batch_id: str) -> None:
         """等待该批次所有线程跑到闸口（仅用于演示/同步查看，可选）"""
@@ -111,6 +137,7 @@ class WorkflowConductor:
                 elif req.reject_sensitive:       # 驳回并熔断
                     t.status = TaskStatus.REJECTED
                     t.log("决策", "人类驳回并熔断")
+                    self.persist(t)
                     rejected.append(tid)
         return {"batch_id": req.batch_id, "approved": approved, "rejected": rejected}
 
@@ -124,3 +151,4 @@ class WorkflowConductor:
         elif task.pipeline == PipelineType.VOICE_AUDIT:
             kind = task.payload.get("dataset_kind", "SFT")
             task.log("进化", f"{kind} 样本已汇入 项目8 微调引擎，模型迭代触发")
+        self.persist(task)
